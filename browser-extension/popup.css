@@ -1,0 +1,6 @@
+body { width: 290px; margin: 0; padding: 16px; color: #eef4f1; background: #141e1a; font: 14px system-ui, sans-serif; }
+h1 { margin: 0; font-size: 20px; }
+input, button { box-sizing: border-box; width: 100%; margin-top: 8px; padding: 8px; border-radius: 5px; font: inherit; }
+button { cursor: pointer; background: #8ff0cc; color: #112c21; border: 0; font-weight: 600; }
+button:disabled { opacity: .6; cursor: wait; }
+[hidden] { display: none; }

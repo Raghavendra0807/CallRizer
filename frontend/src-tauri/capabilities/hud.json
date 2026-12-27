@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "hud",
+  "description": "Move the mini view and open a selected alert in the workspace.",
+  "windows": ["hud"],
+  "permissions": ["core:event:allow-emit-to", "core:window:allow-start-dragging"]
+}

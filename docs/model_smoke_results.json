@@ -1,0 +1,118 @@
+{
+  "sample": "1-two-speakers-en.wav",
+  "duration_seconds": 16.0,
+  "vad_speech_chunks": 65,
+  "vad_total_chunks": 160,
+  "vad_silence_false_positives": 0,
+  "whisper_model": "base",
+  "inference_seconds": 1.7820000000065193,
+  "transcript": [
+    {
+      "start": 1.08,
+      "end": 3.48,
+      "text": "A pencil with black lead writes best."
+    },
+    {
+      "start": 4.28,
+      "end": 6.46,
+      "text": "The lamp shone with a steady green flame."
+    },
+    {
+      "start": 9.2,
+      "end": 11.26,
+      "text": "Clothes and lodging are free to new men."
+    },
+    {
+      "start": 12.12,
+      "end": 14.44,
+      "text": "The glow deepened in the eyes of the sweet girl."
+    }
+  ],
+  "cam_available": true,
+  "embedding_shapes": [
+    [
+      512
+    ],
+    [
+      512
+    ],
+    [
+      512
+    ],
+    [
+      512
+    ],
+    [
+      512
+    ]
+  ],
+  "embedding_finite": true,
+  "task": "transcribe",
+  "vad_speech_chunks_before_fix": 47,
+  "vad_fix": "Preserve per-stream recurrent state and 64-sample context across capture chunks.",
+  "cam_sentence_cosine_similarity": [
+    [
+      1,
+      0.618,
+      0.211,
+      0.212
+    ],
+    [
+      0.618,
+      1,
+      0.176,
+      0.132
+    ],
+    [
+      0.211,
+      0.176,
+      1,
+      0.781
+    ],
+    [
+      0.212,
+      0.132,
+      0.781,
+      1
+    ]
+  ],
+  "limitations": [
+    "Single clean English sample; no labeled ground truth for word error rate.",
+    "No actual call, codec degradation, overlapping speech, accents or multilingual accuracy benchmark.",
+    "Translation is absent from the app; Whisper runs task=transcribe.",
+    "Inference time excludes capture, VAD finalization, model loading, queues and notification delivery."
+  ],
+  "degraded_audio": [
+    {
+      "condition": "8kHz downsample and upsample",
+      "seconds": 1.9839999999967404,
+      "text": "A pencil with black lead writes best. The lamp shone with a steady green flame. Clothes and lodging are free to new men. The glow deepened in the eyes of the sweet girl.",
+      "speech_chunks": 74
+    },
+    {
+      "condition": "Added white noise at 10dB SNR",
+      "seconds": 1.9540000000270084,
+      "text": "A pencil with black lead writes best. A lamp shone with a steady green flame. Clothes and lodging are free to new men. The glow deepened in the eye with a sweet girl.",
+      "speech_chunks": 83
+    }
+  ],
+  "small_comparison": [
+    {
+      "model": "small",
+      "condition": "clean",
+      "seconds": 5.171999999962281,
+      "text": "A pencil with black lead writes best. The lamp shone with a steady green flame. Clothes and lodging are free to new men. The glow deepened in the eyes of the sweet girl."
+    },
+    {
+      "model": "small",
+      "condition": "10dB noise",
+      "seconds": 5.0,
+      "text": "A pencil with black lead writes best. The lamp shone with a steady green flame. Cloves and lodging are free to new men. The glow deepened in the eyes of the sweet girl."
+    }
+  ],
+  "default_model_decision": {
+    "selected": "base",
+    "reason": "Small improved the noisy sample but took about 5 seconds for 16 seconds of speech, versus about 1.8 seconds for Base. Retain Base for responsive alerts until representative live-call measurements support a switch.",
+    "small_available_in_ui": true
+  }
+}

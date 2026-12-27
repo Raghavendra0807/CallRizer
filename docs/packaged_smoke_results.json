@@ -1,0 +1,23 @@
+{
+  "/health": 200,
+  "/system/models": 200,
+  "/audio/devices": 200,
+  "/transcription/status": 200,
+  "/diarization/status": 200,
+  "/attention/status": 200,
+  "websocket_ping": true,
+  "models": [
+    {
+      "name": "Silero VAD v6",
+      "status": "ready"
+    },
+    {
+      "name": "faster-whisper (base)",
+      "status": "ready"
+    },
+    {
+      "name": "CAM++ VoxCeleb (16k)",
+      "status": "ready"
+    }
+  ]
+}

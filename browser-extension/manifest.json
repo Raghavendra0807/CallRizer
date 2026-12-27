@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "CallRizer – Listen to this call only",
+  "version": "1.0.0",
+  "minimum_chrome_version": "116",
+  "description": "Send audio from the selected Google Meet tab to CallRizer on this device.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqoTJIHvQuOI6dQhB5mdPUh/C7iVJ0WjhHT98N8G/XKDIrYjxBca9tqfNTXreK/M5ztpViFKvvpnsx3IKU7rnDqjBZc/n0pzRa1VBQKlS/5UAMHSuOGF1u3NqP18kDtprSScBi9fWrw/hYlvHA4bIP1G7QBIM0ELu1iAvsgfGNFEew6M6yIyKSOv2GvKOYijUGtPUNOL85kbpZY1ziPRyUGyeCMlpySStDgEjkjXXUiu8N9TMVD1e8daAU0j3W80kii0Enlh+3IKyu4RGhiHyImJAKspe0IRUJKRkzZN4XmpebHs64x8qfOztSbXfyha9x+yrOEv5XJLfxBeMd6uLWwIDAQAB",
+  "permissions": ["activeTab", "tabCapture", "offscreen"],
+  "background": { "service_worker": "worker.js" },
+  "action": { "default_popup": "popup.html" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'self' ws://127.0.0.1:8000"
+  }
+}

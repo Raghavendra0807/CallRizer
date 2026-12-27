@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>CallRizer</title>
+<link rel="stylesheet" href="popup.css">
+<main>
+  <h1>CallRizer</h1>
+  <p id="status" role="status">Checking connection…</p>
+  <form hidden>
+    <label for="code">Code from CallRizer desktop</label>
+    <input id="code" required minlength="32" maxlength="32" autocomplete="off" spellcheck="false">
+    <button>Listen to this call only</button>
+  </form>
+  <button id="stop" hidden>Stop listening</button>
+</main>
+<script src="popup.js"></script>
+</html>
