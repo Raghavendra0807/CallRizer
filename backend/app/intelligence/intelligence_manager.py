@@ -51,7 +51,7 @@ _TOPIC_STOP_WORDS = {
     "can't", "don't", "won't", "it's", "that's", "we're", "you're",
     "i'll", "i'm", "let's", "actually", "probably", "maybe", "really",
     "welcome", "start", "awesome", "move", "switching", "gears", "prepare",
-    "final", "share", "walk", "send", "sent", "loop", "sounds",
+    "final", "share", "walk", "send", "sent", "loop", "sounds", "through",
 }
 
 _DECISION_PATTERN = re.compile(
@@ -140,6 +140,11 @@ class IntelligenceManager:
             self.context.reset()
             if self.attention_manager:
                 self.attention_manager.reset()
+        try:
+            from app.services.llm_service import llm_service
+            llm_service.clear_session_brief()
+        except Exception:
+            pass
         logger.info("IntelligenceManager state reset.")
 
     def update_user_profile(self, profile: UserProfileConfig) -> UserProfileConfig:

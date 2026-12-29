@@ -517,3 +517,70 @@ export interface SimulationScenariosResponse {
   scenarios: SimulationScenario[];
 }
 
+export interface AIProviderPreset {
+  id: string;
+  label: string;
+  base_url: string;
+  model: string;
+  transcription_model: string;
+}
+
+export interface AIConfigPublic {
+  enabled: boolean;
+  provider: string;
+  base_url: string;
+  model: string;
+  transcription_model: string;
+  reasoning_effort: 'low' | 'medium' | 'high';
+  has_api_key: boolean;
+  using_env_key: boolean;
+  api_key_hint: string;
+  enable_catch_me_up: boolean;
+  enable_reply_coach: boolean;
+  enable_executive_recap: boolean;
+  enable_alert_refinement: boolean;
+  enable_cloud_transcription: boolean;
+  total_requests: number;
+  avg_latency_ms: number;
+  last_error?: string | null;
+  presets: AIProviderPreset[];
+}
+
+export interface CatchMeUpResponse {
+  engine: 'llm' | 'local';
+  model: string;
+  latency_ms: number;
+  headline: string;
+  bullets: string[];
+  waiting_on_you: boolean;
+  current_speaker: string;
+  suggested_focus: string;
+  segment_count: number;
+  fallback_reason?: string | null;
+}
+
+export interface ReplySuggestion {
+  label: string;
+  text: string;
+}
+
+export interface SuggestReplyResponse {
+  engine: 'llm' | 'local';
+  model: string;
+  latency_ms: number;
+  replies: ReplySuggestion[];
+  key_point: string;
+}
+
+export interface ExecutiveRecapResponse {
+  engine: 'llm' | 'local';
+  model: string;
+  latency_ms: number;
+  headline: string;
+  highlights: string[];
+  risks: string[];
+  slack_post: string;
+  email_subject: string;
+  email_body: string;
+}
+

@@ -3,6 +3,7 @@ import { localFetch } from '../services/localConnection';
 import {
   ConversationDecision,
   ConversationTopic,
+  ExecutiveRecapResponse,
   ExtractedQuestion,
   ExtractedTask,
   SessionRecap,
@@ -46,6 +47,22 @@ export function InsightsPanel({ httpUrl, subscribe, onNotify, onRecapLoaded }: I
   const [newTaskDue, setNewTaskDue] = useState('');
   const [newTaskMine, setNewTaskMine] = useState(true);
   const [savingTask, setSavingTask] = useState(false);
+  const [execRecap, setExecRecap] = useState<ExecutiveRecapResponse | null>(null);
+  const [generatingRecap, setGeneratingRecap] = useState(false);
+
+  const handleGenerateExecRecap = async () => {
+    setGeneratingRecap(true);
+    try {
+      const res = await localFetch(`${httpUrl}/ai/recap`, { method: 'POST' });
+      if (res.ok) {
+        const data: ExecutiveRecapResponse = await res.json();
+        setExecRecap(data);
+        onNotify?.(data.engine === 'llm' ? `AI recap generated (${data.model})` : 'Local executive recap ready');
+      }
+    } finally {
+      setGeneratingRecap(false);
+    }
+  };
 
   const fetchAll = useCallback(async () => {
     try {
@@ -81,6 +98,7 @@ export function InsightsPanel({ httpUrl, subscribe, onNotify, onRecapLoaded }: I
         setTopics([]);
         setBookmarks([]);
         setRecap(null);
+        setExecRecap(null);
       } else if ((msg.type === 'task_detected' || msg.type === 'task_updated') && msg.payload) {
         const t = msg.payload as ExtractedTask;
         setTasks((prev) =>
@@ -563,7 +581,15 @@ export function InsightsPanel({ httpUrl, subscribe, onNotify, onRecapLoaded }: I
           </div>
 
           <div className="heading-actions">
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => void exportRecap('md')}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={generatingRecap}
+              onClick={() => void handleGenerateExecRecap()}
+            >
+              <SparkIcon size={14} /> {generatingRecap ? 'Generating...' : 'Generate executive recap'}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void exportRecap('md')}>
               <DownloadIcon size={14} /> Download Markdown
             </button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => void exportRecap('json')}>
@@ -573,6 +599,57 @@ export function InsightsPanel({ httpUrl, subscribe, onNotify, onRecapLoaded }: I
               <CopyIcon size={14} /> Copy Slack summary
             </button>
           </div>
+
+          {execRecap && (
+            <div className="exec-recap-card">
+              <div className="task-header-row">
+                <div>
+                  <h4 style={{ color: '#f2f5ef' }}>{execRecap.headline}</h4>
+                  <span className="helper-copy">
+                    {execRecap.engine === 'llm'
+                      ? `${execRecap.model} · ${Math.round(execRecap.latency_ms)} ms`
+                      : 'Instant local recap (enable Groq GPT-OSS 120B in Settings for deeper synthesis)'}
+                  </span>
+                </div>
+              </div>
+              {execRecap.highlights.length > 0 && (
+                <ul className="catchup-bullets">
+                  {execRecap.highlights.map((h, i) => <li key={i}>{h}</li>)}
+                </ul>
+              )}
+              {execRecap.risks.length > 0 && (
+                <div>
+                  <small className="eyebrow">Risks &amp; open questions</small>
+                  <ul className="catchup-bullets" style={{ marginTop: '4px' }}>
+                    {execRecap.risks.map((r, i) => <li key={i}>{r}</li>)}
+                  </ul>
+                </div>
+              )}
+              <div className="heading-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(execRecap.slack_post);
+                    onNotify?.('Slack draft copied');
+                  }}
+                >
+                  <CopyIcon size={13} /> Copy Slack draft
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(`Subject: ${execRecap.email_subject}\n\n${execRecap.email_body}`);
+                    onNotify?.('Follow-up email copied');
+                  }}
+                >
+                  <CopyIcon size={13} /> Copy email draft
+                </button>
+              </div>
+              <pre className="exec-recap-pre">{execRecap.email_body}</pre>
+            </div>
+          )}
         </div>
       )}
 

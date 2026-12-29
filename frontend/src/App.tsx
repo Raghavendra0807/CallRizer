@@ -14,6 +14,8 @@ import { IntelligencePanel } from './components/IntelligencePanel';
 import { InsightsPanel } from './components/InsightsPanel';
 import { AttentionPanel } from './components/AttentionPanel';
 import { CallSimulator } from './components/CallSimulator';
+import { CatchMeUpDrawer } from './components/CatchMeUpDrawer';
+import { AISettingsCard } from './components/AISettingsCard';
 import { CommandPalette, CommandItem } from './components/CommandPalette';
 import { FloatingHUD } from './components/FloatingHUD';
 import { FirstRunSetup } from './components/FirstRunSetup';
@@ -92,6 +94,7 @@ export function App() {
   const [page, setPage] = useState<WorkspacePage>(parseHashPage);
   const [sample, setSample] = useState(false);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
+  const [catchUpOpen, setCatchUpOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -525,6 +528,7 @@ export function App() {
     { id: 'go-insights', label: 'Go to Insights', shortcut: '3', keywords: 'tasks questions decisions recap export', run: () => setPage('insights') },
     { id: 'go-settings', label: 'Go to Settings', shortcut: '4', keywords: 'identity watchlist audio devices', run: () => setPage('settings') },
     { id: 'toggle-quiet', label: preferences.quiet_mode ? 'Disable quiet mode' : 'Enable quiet mode', shortcut: 'Q', keywords: 'mute dnd', run: handleToggleQuietMode },
+    { id: 'toggle-catchup', label: 'Catch me up (recent summary)', shortcut: 'C', keywords: 'summary brief recap missed groq ai', run: () => { setPage('call'); setCatchUpOpen((v) => !v); } },
     { id: 'toggle-hud', label: hudVisible ? 'Hide floating monitor' : 'Open floating monitor', shortcut: 'M', keywords: 'mini hud overlay', run: () => setHudVisible((v) => !v) },
     ...(systemInfo?.simulator_enabled !== false
       ? [{ id: 'open-sim', label: simulatorOpen ? 'Close live call simulator' : 'Try demo call (simulator)', keywords: 'test simulate scenario demo', run: () => { setPage('call'); setSimulatorOpen((v) => !v); } }]
@@ -533,6 +537,7 @@ export function App() {
     { id: 'copy-recap', label: 'Copy Slack session recap', keywords: 'share summary clipboard', run: () => void exportQuickRecap('slack') },
     { id: 'export-md', label: 'Download Markdown recap', keywords: 'save notes export file', run: () => void exportQuickRecap('md') },
     { id: 'open-models', label: 'Manage speech models', keywords: 'parakeet whisper vad download', run: () => setShowModelSetup(true) },
+    { id: 'open-ai', label: 'Configure AI Copilot (Groq / GPT-OSS 120B)', keywords: 'groq api key openai ollama llm', run: () => setPage('settings') },
     ...(hasSessionData
       ? [{ id: 'clear-session', label: 'Clear active session data', keywords: 'reset stop wipe privacy', run: () => setConfirmClear(true) }]
       : []),
@@ -561,6 +566,7 @@ export function App() {
       else if (event.key === '3') setPage('insights');
       else if (event.key === '4') setPage('settings');
       else if (event.key.toLowerCase() === 'q') handleToggleQuietMode();
+      else if (event.key.toLowerCase() === 'c') { setPage('call'); setCatchUpOpen((v) => !v); }
       else if (event.key.toLowerCase() === 'm') setHudVisible((v) => !v);
       else if (event.key.toLowerCase() === 'b') void bookmarkLatest();
     };
@@ -762,6 +768,13 @@ export function App() {
             onNotify={notify}
           />
 
+          <CatchMeUpDrawer
+            httpUrl={HTTP_URL}
+            isOpen={catchUpOpen}
+            onClose={() => setCatchUpOpen(false)}
+            onNotify={notify}
+          />
+
           <article className="signal-card">
             <div className="signal-copy" aria-live="polite">
               <span className="signal-label">
@@ -805,6 +818,14 @@ export function App() {
                 ) : (
                   <button type="button" aria-pressed={sample} onClick={() => setSample(!sample)}>
                     {sample ? 'Close sample' : 'Preview an alert'}
+                  </button>
+                )}
+                {connected && (
+                  <button
+                    type="button"
+                    onClick={() => setCatchUpOpen((open) => !open)}
+                  >
+                    {catchUpOpen ? 'Hide catch up' : 'Catch me up'}
                   </button>
                 )}
                 {systemInfo?.simulator_enabled !== false && connected && (
@@ -909,6 +930,11 @@ export function App() {
 
         {/* SETTINGS */}
         <section hidden={page !== 'settings'} className="settings-stack">
+          <AISettingsCard
+            httpUrl={HTTP_URL}
+            connected={connected}
+            onNotify={notify}
+          />
           <IntelligencePanel
             key={`${connected}-${conversationVersion}`}
             httpUrl={HTTP_URL}

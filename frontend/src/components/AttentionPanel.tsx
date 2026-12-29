@@ -6,9 +6,10 @@ import {
   AttentionStatusResponse,
   AttentionSummary,
   PriorityLevel,
+  SuggestReplyResponse,
   WebSocketMessage,
 } from '../types';
-import { BellIcon, CheckIcon, ClockIcon, XIcon } from './Icons';
+import { BellIcon, CheckIcon, ClockIcon, CopyIcon, SparkIcon, XIcon } from './Icons';
 
 interface AttentionPanelProps {
   httpUrl: string;
@@ -100,6 +101,31 @@ export function AttentionPanel({
 
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsSuccess, setPrefsSuccess] = useState(false);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, SuggestReplyResponse>>({});
+  const [draftingId, setDraftingId] = useState<string | null>(null);
+
+  const handleDraftReply = async (ev: AttentionEvent) => {
+    setDraftingId(ev.attention_event_id);
+    try {
+      const res = await localFetch(`${httpUrl}/ai/suggest-reply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          alert_text: ev.spoken_text || ev.description,
+          speaker_name: ev.speaker_name || 'Caller',
+          context_snippet: ev.context_snippet || null,
+        }),
+      });
+      if (res.ok) {
+        const data: SuggestReplyResponse = await res.json();
+        setReplyDrafts((prev) => ({ ...prev, [ev.attention_event_id]: data }));
+      }
+    } catch {
+      onNotify?.('Could not draft reply right now');
+    } finally {
+      setDraftingId(null);
+    }
+  };
 
   // Fetch initial attention data
   const fetchAttentionData = useCallback(async () => {
@@ -428,6 +454,14 @@ export function AttentionPanel({
                     <button
                       type="button"
                       className="btn-secondary-sm"
+                      disabled={draftingId === ev.attention_event_id}
+                      onClick={() => void handleDraftReply(ev)}
+                    >
+                      <SparkIcon size={13} /> {draftingId === ev.attention_event_id ? 'Drafting...' : 'Draft reply'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary-sm"
                       onClick={() => void handleSnooze(ev.attention_event_id)}
                     >
                       <ClockIcon size={13} /> Snooze 5m
@@ -447,6 +481,49 @@ export function AttentionPanel({
                       Dismiss
                     </button>
                   </div>
+                  {replyDrafts[ev.attention_event_id] && (
+                    <div className="reply-coach-box">
+                      <div className="helper-copy" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>
+                          Suggested replies · {replyDrafts[ev.attention_event_id].engine === 'llm'
+                            ? `${replyDrafts[ev.attention_event_id].model} (${Math.round(replyDrafts[ev.attention_event_id].latency_ms)} ms)`
+                            : 'instant local coach'}
+                        </span>
+                        <button
+                          type="button"
+                          className="inline-link-btn"
+                          onClick={() => setReplyDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next[ev.attention_event_id];
+                            return next;
+                          })}
+                        >
+                          Hide
+                        </button>
+                      </div>
+                      {replyDrafts[ev.attention_event_id].replies.map((opt, idx) => (
+                        <div key={idx} className="reply-option">
+                          <div>
+                            <strong>{opt.label}</strong>
+                            <p>&ldquo;{opt.text}&rdquo;</p>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(opt.text);
+                              onNotify?.('Reply copied');
+                            }}
+                          >
+                            <CopyIcon size={12} /> Copy
+                          </button>
+                        </div>
+                      ))}
+                      {replyDrafts[ev.attention_event_id].key_point && (
+                        <span className="helper-copy">{replyDrafts[ev.attention_event_id].key_point}</span>
+                      )}
+                    </div>
+                  )}
                 </div>
               ))
             )}

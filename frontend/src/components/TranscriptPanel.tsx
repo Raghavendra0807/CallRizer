@@ -119,8 +119,41 @@ export function TranscriptPanel({ httpUrl, subscribe, sendMessage, onNotify }: T
   const [editNameValue, setEditNameValue] = useState<string>('');
   const [savingSpeaker, setSavingSpeaker] = useState<boolean>(false);
   const [showWordsForSegment, setShowWordsForSegment] = useState<string | null>(null);
+  const [uploadingAudio, setUploadingAudio] = useState<boolean>(false);
 
   const streamRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleUploadAudio = async (file: File) => {
+    setUploadingAudio(true);
+    setErrorMsg(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Could not read audio file.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await localFetch(`${httpUrl}/ai/transcribe-file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: file.name,
+          content_base64: dataUrl,
+          language: 'en',
+          speaker_name: file.name.replace(/\.[^.]+$/, '').slice(0, 32) || 'Recording',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Audio transcription failed.');
+      onNotify?.(`Transcribed ${data.segments_ingested} segments via ${data.model}`);
+      void fetchSegments();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setUploadingAudio(false);
+    }
+  };
 
   // Fetch initial speakers
   const fetchSpeakers = useCallback(async () => {
@@ -483,6 +516,28 @@ export function TranscriptPanel({ httpUrl, subscribe, sendMessage, onNotify }: T
 
           {/* Action buttons */}
           <div className="action-row">
+            <input
+              ref={fileInputRef}
+              id="upload-audio-file"
+              name="upload-audio-file"
+              type="file"
+              accept="audio/*,.mp3,.wav,.m4a,.webm,.ogg"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void handleUploadAudio(file);
+              }}
+            />
+            <button
+              type="button"
+              className="btn-icon-labeled"
+              disabled={uploadingAudio}
+              onClick={() => fileInputRef.current?.click()}
+              title="Transcribe a recorded audio file using Groq Whisper API (enable in Settings)"
+            >
+              {uploadingAudio ? 'Transcribing...' : 'Analyze recording'}
+            </button>
             {status.active && (
               <button
                 type="button"

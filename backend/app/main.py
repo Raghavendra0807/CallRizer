@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.ai import router as ai_router
 from app.api.attention import router as attention_router
 from app.api.audio import router as audio_router
 from app.api.diarization import router as diarization_router
@@ -111,6 +112,7 @@ def create_app() -> FastAPI:
     app.include_router(diarization_router)
     app.include_router(intelligence_router)
     app.include_router(attention_router)
+    app.include_router(ai_router)
     app.include_router(system_router)
 
     return app
