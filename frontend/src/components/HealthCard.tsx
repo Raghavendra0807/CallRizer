@@ -6,9 +6,10 @@ interface HealthCardProps {
   httpUrl: string;
   supervisorInfo?: BackendStatusInfo;
   onRestartBackend?: () => Promise<void>;
+  active?: boolean;
 }
 
-export function HealthCard({ httpUrl, supervisorInfo, onRestartBackend }: HealthCardProps) {
+export function HealthCard({ httpUrl, supervisorInfo, onRestartBackend, active = true }: HealthCardProps) {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,10 +47,11 @@ export function HealthCard({ httpUrl, supervisorInfo, onRestartBackend }: Health
   };
 
   useEffect(() => {
-    fetchHealth();
-    const interval = setInterval(fetchHealth, 10000);
+    if (!active) return;
+    void fetchHealth();
+    const interval = setInterval(() => void fetchHealth(), 15000);
     return () => clearInterval(interval);
-  }, [httpUrl]);
+  }, [httpUrl, active]);
 
   return (
     <div className="card health-card">

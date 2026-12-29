@@ -33,6 +33,7 @@ class QuestionAnalyzer:
             r"\bwho cares\b",
             r"\bdoes it (even )?matter\b",
         ]
+        self.last_answered_question: Optional[ExtractedQuestion] = None
 
     def analyze_segment(
         self,
@@ -52,6 +53,7 @@ class QuestionAnalyzer:
         """
         text = segment.text.strip()
         lower = text.lower()
+        self.last_answered_question = None
 
         # Resolve addressee
         addressee = self.addressee_resolver.resolve_addressee(
@@ -120,6 +122,7 @@ class QuestionAnalyzer:
 
         text = segment.text.strip()
         lower = text.lower()
+        self.last_answered_question = None
         spk_id = segment.speaker_id or "unknown"
 
         # Check the most recent open question
@@ -133,9 +136,10 @@ class QuestionAnalyzer:
         ):
             # If not another question, treat as potential answer
             if "?" not in text and len(text.split()) >= 2:
-                self.context.mark_question_answered(
+                resolved = self.context.mark_question_answered(
                     question_id=latest_q.question_id,
                     answer_text=text,
                     answering_speaker_id=spk_id,
                 )
+                self.last_answered_question = resolved
 

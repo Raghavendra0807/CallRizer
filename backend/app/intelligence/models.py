@@ -109,6 +109,18 @@ class ExtractedQuestion(BaseModel):
     created_at: float = Field(default_factory=time.time)
 
 
+class ConversationDecision(BaseModel):
+    """Explicit team or individual decision captured from the conversation."""
+    decision_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    text: str = Field(..., description="Verbatim decision utterance")
+    summary: str = Field(..., description="Concise decision summary")
+    speaker_id: str = Field(..., description="Speaker who stated the decision")
+    speaker_name: str = Field(..., description="Display name of the speaker")
+    confidence: float = Field(default=0.88)
+    evidence_segment_ids: List[str] = Field(default_factory=list)
+    created_at: float = Field(default_factory=time.time)
+
+
 class ConversationTopic(BaseModel):
     """High-level conversation thread or subject matter cluster."""
     topic_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -132,6 +144,10 @@ class UserProfileConfig(BaseModel):
         default_factory=list, max_length=12,
         description="Known speech recognition spellings used for direct-address detection only",
     )
+    watchlist_keywords: List[str] = Field(
+        default_factory=list, max_length=25,
+        description="Custom trigger keywords or project terms that raise an attention alert",
+    )
     local_speaker_id: str = Field(default="user", description="Speaker ID representing the local user")
 
 
@@ -143,5 +159,7 @@ class IntelligenceStatusResponse(BaseModel):
     total_questions: int = 0
     unanswered_questions: int = 0
     active_topics: int = 0
+    total_decisions: int = 0
+    bookmarked_segments: int = 0
     user_profile: UserProfileConfig = Field(default_factory=UserProfileConfig)
 

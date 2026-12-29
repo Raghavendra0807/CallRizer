@@ -14,6 +14,7 @@ import hashlib
 import json
 import logging
 import os
+import platform
 from pathlib import Path
 import shutil
 import sys
@@ -601,7 +602,10 @@ class ModelService:
     ) -> int:
         """Stream download a URL directly to a temporary file while updating global progress."""
         tmp_path.parent.mkdir(parents=True, exist_ok=True)
-        req = urllib.request.Request(url, headers={"User-Agent": "Callrizer/0.7.4 (Windows)"})
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": f"CallRizer/{self.settings.APP_VERSION} ({platform.system()})"},
+        )
 
         bytes_written = 0
         chunk_size = 128 * 1024  # 128 KB chunks

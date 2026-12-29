@@ -60,6 +60,20 @@ export interface SystemModelsResponse {
   models: ModelAssetInfo[];
 }
 
+export interface SystemInfoResponse {
+  app_name: string;
+  version: string;
+  environment: string;
+  platform: string;
+  os_label: string;
+  data_dir: string;
+  models_dir: string;
+  audio_backend_label: string;
+  audio_isolation_hint: string;
+  notification_label: string;
+  simulator_enabled: boolean;
+}
+
 export interface HealthResponse {
   status: string;
   app: string;
@@ -164,6 +178,7 @@ export interface TranscriptSegment {
   speaker_display_name?: string | null;
   speaker_confidence?: number | null;
   attribution_status?: 'assigned' | 'unassigned' | 'manual' | string;
+  bookmarked?: boolean;
   words?: WordToken[] | null;
 }
 
@@ -278,6 +293,17 @@ export interface ExtractedQuestion {
   created_at: number;
 }
 
+export interface ConversationDecision {
+  decision_id: string;
+  text: string;
+  summary: string;
+  speaker_id: string;
+  speaker_name: string;
+  confidence: number;
+  evidence_segment_ids: string[];
+  created_at: number;
+}
+
 export interface ConversationTopic {
   topic_id: string;
   title: string;
@@ -293,6 +319,7 @@ export interface UserProfileConfig {
   preferred_name: string;
   aliases: string[];
   recognition_aliases?: string[];
+  watchlist_keywords?: string[];
   local_speaker_id: string;
 }
 
@@ -303,6 +330,8 @@ export interface IntelligenceStatusResponse {
   total_questions: number;
   unanswered_questions: number;
   active_topics: number;
+  total_decisions?: number;
+  bookmarked_segments?: number;
   user_profile: UserProfileConfig;
 }
 
@@ -325,6 +354,7 @@ export type AttentionEventType =
   | 'task_declined'
   | 'deadline_change'
   | 'unanswered_question'
+  | 'keyword_match'
   | 'general_insight';
 
 export type NotificationStatus =
@@ -341,6 +371,9 @@ export interface AttentionEvent {
   attention_event_id: string;
   source_event_id: string;
   spoken_text?: string | null;
+  context_snippet?: string | null;
+  score_breakdown?: string[];
+  matched_keyword?: string | null;
   event_type: AttentionEventType;
   title: string;
   description: string;
@@ -358,6 +391,8 @@ export interface AttentionEvent {
   created_at: number;
   updated_at: number;
   acknowledged: boolean;
+  feedback?: 'helpful' | 'false_positive' | null;
+  snoozed_until?: number | null;
   notification_status: NotificationStatus;
   delivery_attempted_at?: number | null;
   delivered_at?: number | null;
@@ -371,6 +406,7 @@ export interface AttentionPreferences {
   alert_on_deadline_changes: boolean;
   alert_on_unanswered_questions: boolean;
   alert_on_commitments: boolean;
+  alert_on_watchlist_keywords?: boolean;
   allow_medium_priority_alerts: boolean;
   cooldown_seconds: number;
   enable_digest_mode: boolean;
@@ -421,5 +457,63 @@ export interface AttentionSummary {
     status: string;
     assigned_by: string;
   }>;
+}
+
+export interface SpeakerTalkTime {
+  speaker_id: string;
+  display_name: string;
+  is_local_user: boolean;
+  duration_seconds: number;
+  turn_count: number;
+  share_percent: number;
+}
+
+export interface QualityMetrics {
+  total_evaluated: number;
+  total_surfaced: number;
+  acknowledged: number;
+  dismissed: number;
+  snoozed: number;
+  helpful_feedback: number;
+  false_positives: number;
+  false_positive_rate_pct: number;
+  avg_alert_score: number;
+}
+
+export interface SessionRecap {
+  generated_at: number;
+  total_segments: number;
+  total_talk_seconds: number;
+  speaker_talk_time: SpeakerTalkTime[];
+  bookmarks: TranscriptSegment[];
+  tasks: ExtractedTask[];
+  decisions: ConversationDecision[];
+  topics: ConversationTopic[];
+  questions: ExtractedQuestion[];
+  direct_questions_total: number;
+  direct_questions_answered: number;
+  direct_questions_open: number;
+  quality_metrics: QualityMetrics;
+}
+
+export interface SimulationLine {
+  speaker_id: string;
+  speaker_name: string;
+  source: 'system_audio' | 'microphone';
+  duration: number;
+  text: string;
+}
+
+export interface SimulationScenario {
+  id: string;
+  title: string;
+  description: string;
+  lines: SimulationLine[];
+}
+
+export interface SimulationScenariosResponse {
+  active_name: string;
+  profile_configured: boolean;
+  scenarios: SimulationScenario[];
 }
 

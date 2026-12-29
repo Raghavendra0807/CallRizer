@@ -14,11 +14,18 @@ def is_packaged() -> bool:
 
 
 def get_default_appdata_dir() -> Path:
-    """Resolve standard Windows LocalAppData directory for Callrizer."""
-    local_app_data = os.environ.get("LOCALAPPDATA")
-    if local_app_data:
-        return Path(local_app_data) / "Callrizer"
-    return Path.home() / "AppData" / "Local" / "Callrizer"
+    """Resolve platform-native application data directory for CallRizer."""
+    if sys.platform == "win32":
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            return Path(local_app_data) / "CallRizer"
+        return Path.home() / "AppData" / "Local" / "CallRizer"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "CallRizer"
+    xdg_data_home = os.environ.get("XDG_DATA_HOME")
+    if xdg_data_home:
+        return Path(xdg_data_home) / "CallRizer"
+    return Path.home() / ".local" / "share" / "CallRizer"
 
 
 class Settings(BaseSettings):
@@ -31,7 +38,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    APP_NAME: str = "Callrizer Backend"
+    APP_NAME: str = "CallRizer Backend"
     APP_VERSION: str = "0.8.3"
     ENV: str = "production" if is_packaged() else "development"
     DEBUG: bool = False if is_packaged() else True
@@ -89,7 +96,7 @@ class Settings(BaseSettings):
         return self.ENV.lower() == "production"
 
     def ensure_directories(self) -> None:
-        """Create necessary Windows application directories if they do not exist."""
+        """Create necessary platform application directories if they do not exist."""
         try:
             self.APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
             if self.MODELS_DIR:

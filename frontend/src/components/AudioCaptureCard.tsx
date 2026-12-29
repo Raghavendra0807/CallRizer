@@ -5,8 +5,10 @@ import {
   AudioLevelData,
   AudioStatusResponse,
   StreamState,
+  SystemInfoResponse,
   WebSocketMessage,
 } from '../types';
+import { MicIcon, RefreshIcon, SpeakerIcon } from './Icons';
 
 interface AudioCaptureCardProps {
   httpUrl: string;
@@ -15,9 +17,18 @@ interface AudioCaptureCardProps {
   selectedSpk: string;
   setSelectedMic: (id: string) => void;
   setSelectedSpk: (id: string) => void;
+  systemInfo?: SystemInfoResponse | null;
 }
 
-export function AudioCaptureCard({ httpUrl, subscribe, selectedMic, selectedSpk, setSelectedMic, setSelectedSpk }: AudioCaptureCardProps) {
+export function AudioCaptureCard({
+  httpUrl,
+  subscribe,
+  selectedMic,
+  selectedSpk,
+  setSelectedMic,
+  setSelectedSpk,
+  systemInfo,
+}: AudioCaptureCardProps) {
   const [devices, setDevices] = useState<AudioDeviceListResponse | null>(null);
 
   const [captureStatus, setCaptureStatus] = useState<AudioStatusResponse>({
@@ -179,10 +190,12 @@ export function AudioCaptureCard({ httpUrl, subscribe, selectedMic, selectedSpk,
       {/* Header */}
       <div className="card-header">
         <div className="card-title-group">
-          <span className="card-icon">🎙️</span>
+          <span className="card-icon"><MicIcon size={17} /></span>
           <div>
-            <h3>Dual Audio Capture Engine</h3>
-            <span className="card-subtitle">Microphone & Windows WASAPI Loopback</span>
+            <h3>Audio devices</h3>
+            <span className="card-subtitle">
+              {systemInfo?.audio_backend_label || 'Microphone & system audio input'}
+            </span>
           </div>
         </div>
 
@@ -190,19 +203,21 @@ export function AudioCaptureCard({ httpUrl, subscribe, selectedMic, selectedSpk,
           {captureStatus.active ? (
             <span className="recording-indicator">
               <span className="recording-dot"></span>
-              CAPTURING LIVE
+              Capturing
             </span>
           ) : (
             <span className="phase-pill">Ready</span>
           )}
 
           <button
+            type="button"
             className="btn-icon"
-            onClick={fetchDevices}
+            onClick={() => void fetchDevices()}
             disabled={loading || captureStatus.active}
+            aria-label="Refresh audio hardware devices"
             title="Refresh audio hardware devices"
           >
-            ⟳
+            <RefreshIcon size={14} />
           </button>
         </div>
       </div>
@@ -226,11 +241,13 @@ export function AudioCaptureCard({ httpUrl, subscribe, selectedMic, selectedSpk,
         <div className="audio-devices-grid">
           {/* Microphone Selector */}
           <div className="device-select-group">
-            <label className="device-label">
-              <span className="device-icon">🎤</span>
-              <span>Microphone Input</span>
+            <label className="device-label" htmlFor="audio-mic-select">
+              <MicIcon size={14} />
+              <span>Microphone input</span>
             </label>
             <select
+              id="audio-mic-select"
+              name="audio-mic-select"
               className="device-select"
               value={selectedMic}
               onChange={(e) => setSelectedMic(e.target.value)}
@@ -249,11 +266,13 @@ export function AudioCaptureCard({ httpUrl, subscribe, selectedMic, selectedSpk,
 
           {/* System Audio Output Selector */}
           <div className="device-select-group">
-            <label className="device-label">
-              <span className="device-icon">🔊</span>
+            <label className="device-label" htmlFor="audio-spk-select">
+              <SpeakerIcon size={14} />
               <span>Call output device</span>
             </label>
             <select
+              id="audio-spk-select"
+              name="audio-spk-select"
               className="device-select"
               value={selectedSpk}
               onChange={(e) => setSelectedSpk(e.target.value)}
@@ -270,7 +289,10 @@ export function AudioCaptureCard({ httpUrl, subscribe, selectedMic, selectedSpk,
             </select>
           </div>
         </div>
-        <p>Choose the same output in your meeting app. CallRizer can hear other apps on that device. To isolate the call, route other apps to a different output in Windows Volume mixer.</p>
+        <p className="helper-copy">
+          {systemInfo?.audio_isolation_hint ||
+            'Choose the same output device used by your meeting app, or use the Chrome Google Meet companion to capture a single call tab.'}
+        </p>
 
         {/* Stream Telemetry & Live Audio Meters */}
         <div className="streams-container">
@@ -366,8 +388,8 @@ export function AudioCaptureCard({ httpUrl, subscribe, selectedMic, selectedSpk,
       </div>
 
       <div className="card-footer">
-        <span>Sampling: 16 kHz &bull; Float32 PCM</span>
-        <span>Storage: RAM Ring Buffer (No Disk Write)</span>
+        <span>In-memory ring buffer · No audio written to disk</span>
+        <span>16 kHz mono processing</span>
       </div>
     </div>
   );

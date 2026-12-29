@@ -144,25 +144,16 @@ class SpeakerEmbeddingEngine:
             except Exception:
                 pass
 
-        # 3. Check Hugging Face hub cache (local files only)
+        # 3. Check Hugging Face hub cache (local files only; never download silently)
         try:
             from huggingface_hub import hf_hub_download
-            try:
-                # Try local cache first
-                return hf_hub_download(
-                    repo_id=DEFAULT_REPO_ID,
-                    filename=DEFAULT_MODEL_FILENAME,
-                    local_files_only=True,
-                )
-            except Exception:
-                # Fallback to standard hub download if permitted in dev mode
-                if not getattr(sys, "frozen", False):
-                    return hf_hub_download(
-                        repo_id=DEFAULT_REPO_ID,
-                        filename=DEFAULT_MODEL_FILENAME,
-                    )
+            return hf_hub_download(
+                repo_id=DEFAULT_REPO_ID,
+                filename=DEFAULT_MODEL_FILENAME,
+                local_files_only=True,
+            )
         except Exception as e:
-            logger.error("Failed to resolve speaker embedding model: %s", e)
+            logger.debug("CAM++ speaker embedding model not in local cache: %s", e)
             return None
 
     def _load_session(self, path: str) -> None:

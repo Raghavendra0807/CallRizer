@@ -35,6 +35,7 @@ class AttentionEventType(str, Enum):
     TASK_DECLINED = "task_declined"
     DEADLINE_CHANGE = "deadline_change"
     UNANSWERED_QUESTION = "unanswered_question"
+    KEYWORD_MATCH = "keyword_match"
     GENERAL_INSIGHT = "general_insight"
 
 
@@ -58,6 +59,9 @@ class AttentionEvent(BaseModel):
     title: str = Field(..., description="Concise human-readable event title")
     description: str = Field(..., description="Contextual explanation of what occurred")
     spoken_text: Optional[str] = Field(default=None, description="Original words in the triggering transcript segment")
+    context_snippet: Optional[str] = Field(default=None, description="1-2 preceding lines spoken before the trigger")
+    score_breakdown: List[str] = Field(default_factory=list, description="Individual scoring factors for transparency")
+    matched_keyword: Optional[str] = Field(default=None, description="Watchlist keyword that triggered this alert")
     priority: PriorityLevel = Field(..., description="Assigned priority band")
     score: float = Field(..., ge=0.0, le=100.0, description="Calculated attention score (0–100)")
     requires_attention: bool = Field(default=False, description="True if local user should attend to this")
@@ -72,6 +76,8 @@ class AttentionEvent(BaseModel):
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
     acknowledged: bool = Field(default=False, description="True if user has acknowledged this alert")
+    feedback: Optional[str] = Field(default=None, description="'helpful' or 'false_positive' user signal")
+    snoozed_until: Optional[float] = Field(default=None, description="Epoch timestamp until which alert is snoozed")
     notification_status: NotificationStatus = Field(default=NotificationStatus.PENDING)
     delivery_attempted_at: Optional[float] = Field(default=None, description="Timestamp of first native notification attempt")
     delivered_at: Optional[float] = Field(default=None, description="Timestamp when native OS notification confirmed delivered")
@@ -86,6 +92,7 @@ class AttentionPreferences(BaseModel):
     alert_on_deadline_changes: bool = Field(default=True, description="Alert when task deadlines are updated or tightened")
     alert_on_unanswered_questions: bool = Field(default=True, description="Alert on persistent open questions")
     alert_on_commitments: bool = Field(default=True, description="Log commitments made by or to the user")
+    alert_on_watchlist_keywords: bool = Field(default=True, description="Alert when custom watchlist keywords are heard")
     allow_medium_priority_alerts: bool = Field(default=False, description="Allow medium-priority events to trigger alerts")
     cooldown_seconds: int = Field(default=30, ge=5, le=300, description="Minimum seconds between identical alerts")
     enable_digest_mode: bool = Field(default=False, description="Group non-critical updates into digests")

@@ -1,12 +1,13 @@
 .attention-popup {
   box-sizing: border-box;
   height: 100vh;
-  padding: 12px 16px;
+  padding: 14px 16px;
   overflow: auto;
-  background: #19282b;
-  border: 1px solid #4a6b66;
-  color: #f7faf6;
-  font: 14px/1.4 "Segoe UI", sans-serif;
+  background: #141b16;
+  border: 1px solid #3c4f40;
+  border-radius: 12px;
+  color: #f2f5ef;
+  font: 14px/1.45 var(--font-sans, "Inter", "Segoe UI", sans-serif);
   overflow-wrap: anywhere;
 }
 
@@ -15,18 +16,34 @@
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
-  color: #bcebbf;
+  color: #c6f582;
+  font-weight: 600;
+  font-size: 0.85rem;
 }
 
-.attention-popup strong { font-size: 16px; }
-.attention-popup p { margin: 5px 0 10px; }
-.attention-popup footer { display: flex; gap: 8px; }
+.attention-popup strong {
+  font-size: 15px;
+  color: #f2f5ef;
+}
+.attention-popup p {
+  margin: 5px 0 12px;
+  color: #c4d1c7;
+}
+.attention-popup footer {
+  display: flex;
+  gap: 8px;
+}
 .attention-popup button {
   font: inherit;
-  color: inherit;
-  background: #263a3b;
-  border: 1px solid #617773;
-  border-radius: 5px;
-  padding: 3px 8px;
+  font-size: 0.82rem;
+  color: #f2f5ef;
+  background: #222d25;
+  border: 1px solid #3d4f41;
+  border-radius: 7px;
+  padding: 5px 10px;
   cursor: pointer;
+}
+.attention-popup button:hover {
+  background: #2c3b30;
+  border-color: #c6f582;
 }

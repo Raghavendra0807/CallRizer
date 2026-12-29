@@ -83,6 +83,7 @@ class AttentionManager:
         is_earlier_deadline: bool = False,
         current_time: Optional[float] = None,
         segment: Optional[TranscriptSegment] = None,
+        context_snippet: Optional[str] = None,
     ) -> AttentionEvent:
         """Evaluate an extracted task for user attention, deduplication, and notification.
 
@@ -176,6 +177,8 @@ class AttentionManager:
                 requires_attention=requires_attention,
                 notification_recommendation=recommendation,
                 notification_reason=reasoning,
+                score_breakdown=[part.strip() for part in reasoning.split(";") if part.strip()],
+                context_snippet=context_snippet,
                 spoken_text=segment.text if segment else None,
                 speaker_id=(segment.speaker_id or "unknown") if segment else task.assigned_by,
                 speaker_name=(segment.speaker_display_name or "Participant") if segment else task.assigned_by_name,
@@ -205,6 +208,7 @@ class AttentionManager:
         self,
         question: ExtractedQuestion,
         current_time: Optional[float] = None,
+        context_snippet: Optional[str] = None,
     ) -> AttentionEvent:
         """Evaluate an extracted question for user attention, answer status, and notification.
 
@@ -284,6 +288,7 @@ class AttentionManager:
                 existing.requires_attention = False
                 existing.notification_recommendation = recommendation
                 existing.notification_reason = reasoning
+                existing.score_breakdown = [part.strip() for part in reasoning.split(";") if part.strip()]
                 existing.notification_status = NotificationStatus.DISMISSED
                 existing.description = desc
                 existing.updated_at = now
@@ -304,6 +309,8 @@ class AttentionManager:
                 requires_attention=requires_attention,
                 notification_recommendation=recommendation,
                 notification_reason=reasoning,
+                score_breakdown=[part.strip() for part in reasoning.split(";") if part.strip()],
+                context_snippet=context_snippet,
                 speaker_id=question.speaker_id,
                 speaker_name=question.speaker_name,
                 addressee=question.addressee,
@@ -327,7 +334,12 @@ class AttentionManager:
 
         return event
 
-    def process_direct_address(self, segment: TranscriptSegment, addressee: Addressee) -> AttentionEvent:
+    def process_direct_address(
+        self,
+        segment: TranscriptSegment,
+        addressee: Addressee,
+        context_snippet: Optional[str] = None,
+    ) -> AttentionEvent:
         """Surface a named turn even when it contains neither a task nor a question."""
         with self._lock:
             fp = f"address:{segment.speaker_id}:{segment.text.strip().casefold()}"
@@ -344,12 +356,15 @@ class AttentionManager:
             elif recommendation in (NotificationRecommendation.IMMEDIATE, NotificationRecommendation.DELAYED):
                 self.cooldown.record_alert(fp)
             name = segment.speaker_display_name or "Participant"
+            reason = f"Direct name callout detected ({addressee.evidence_text or 'name'}) (+80)"
             event = AttentionEvent(
                 source_event_id=segment.id, event_type=AttentionEventType.DIRECT_ADDRESS,
                 title=f"{name} is speaking to you", description=segment.text, spoken_text=segment.text,
+                context_snippet=context_snippet,
+                score_breakdown=[reason],
                 priority=priority, score=80, requires_attention=requires_attention,
                 notification_recommendation=recommendation, notification_status=status,
-                notification_reason="Speaker addressed your configured name",
+                notification_reason=reason,
                 speaker_id=segment.speaker_id or "unknown", speaker_name=name,
                 addressee=addressee, evidence_segment_ids=[segment.id],
             )
@@ -359,6 +374,143 @@ class AttentionManager:
             self._fingerprint_to_event_id[fp] = event.attention_event_id
         self._broadcast_threadsafe({"type": "attention_event", "payload": event.model_dump()})
         return event
+
+    def process_keyword_match(
+        self,
+        segment: TranscriptSegment,
+        keyword: str,
+        context_snippet: Optional[str] = None,
+    ) -> AttentionEvent:
+        """Surface a watchlist keyword match from remote call audio."""
+        with self._lock:
+            fp = f"keyword:{keyword.casefold()}"
+            is_cd = self.cooldown.is_on_cooldown(fp)
+            priority, requires_attention = self.priority_classifier.classify_priority(72, AttentionEventType.KEYWORD_MATCH)
+            recommendation = self.policy_engine.evaluate_policy(
+                priority, AttentionEventType.KEYWORD_MATCH, requires_attention,
+                is_cooldown_suppressed=is_cd,
+            )
+            status = NotificationStatus.RECOMMENDED
+            if recommendation == NotificationRecommendation.SUPPRESS:
+                status = NotificationStatus.SUPPRESSED
+            elif recommendation == NotificationRecommendation.DIGEST:
+                status = NotificationStatus.DIGESTED
+            elif recommendation in (NotificationRecommendation.IMMEDIATE, NotificationRecommendation.DELAYED):
+                self.cooldown.record_alert(fp)
+            name = segment.speaker_display_name or "Participant"
+            reason = f"Watchlist keyword '{keyword}' mentioned (+72)"
+            event = AttentionEvent(
+                source_event_id=segment.id,
+                event_type=AttentionEventType.KEYWORD_MATCH,
+                title=f"Keyword '{keyword}' heard",
+                description=segment.text,
+                spoken_text=segment.text,
+                context_snippet=context_snippet,
+                matched_keyword=keyword,
+                score_breakdown=[reason],
+                priority=priority,
+                score=72,
+                requires_attention=requires_attention,
+                notification_recommendation=recommendation,
+                notification_status=status,
+                notification_reason=reason,
+                speaker_id=segment.speaker_id or "unknown",
+                speaker_name=name,
+                addressee=Addressee(
+                    type=AddresseeType.GROUP,
+                    display_name="Watchlist",
+                    confidence=0.95,
+                    evidence_text=keyword,
+                ),
+                evidence_segment_ids=[segment.id],
+            )
+            self._events.append(event)
+            self._events_by_id[event.attention_event_id] = event
+            self._events_by_source_id[segment.id] = event
+            self._fingerprint_to_event_id[fp] = event.attention_event_id
+        self._broadcast_threadsafe({"type": "attention_event", "payload": event.model_dump()})
+        return event
+
+    def record_feedback(
+        self,
+        attention_event_id: str,
+        feedback: str,
+        current_time: Optional[float] = None,
+    ) -> Optional[AttentionEvent]:
+        """Record user quality feedback ('helpful' or 'false_positive') on an alert."""
+        with self._lock:
+            event = self._events_by_id.get(attention_event_id)
+            if not event:
+                return None
+            now = current_time if current_time is not None else time.time()
+            event.feedback = feedback
+            event.updated_at = now
+            if feedback == "false_positive":
+                event.notification_status = NotificationStatus.DISMISSED
+                event.requires_attention = False
+                for fp, ev_id in self._fingerprint_to_event_id.items():
+                    if ev_id == attention_event_id:
+                        self.cooldown.dismiss_key(fp, current_time=now)
+                        break
+        self._broadcast_threadsafe({"type": "attention_event_updated", "payload": event.model_dump()})
+        return event
+
+    def snooze_event(
+        self,
+        attention_event_id: str,
+        minutes: int = 5,
+        current_time: Optional[float] = None,
+    ) -> Optional[AttentionEvent]:
+        """Snooze an alert for the specified number of minutes."""
+        with self._lock:
+            event = self._events_by_id.get(attention_event_id)
+            if not event:
+                return None
+            now = current_time if current_time is not None else time.time()
+            event.snoozed_until = now + (max(1, min(60, minutes)) * 60.0)
+            event.updated_at = now
+        self._broadcast_threadsafe({"type": "attention_event_updated", "payload": event.model_dump()})
+        return event
+
+    def acknowledge_all(self, current_time: Optional[float] = None) -> int:
+        """Acknowledge all currently pending attention events."""
+        updated: List[AttentionEvent] = []
+        with self._lock:
+            now = current_time if current_time is not None else time.time()
+            for ev in self._events:
+                if ev.requires_attention and not ev.acknowledged and ev.notification_status != NotificationStatus.DISMISSED:
+                    ev.acknowledged = True
+                    ev.snoozed_until = None
+                    ev.notification_status = NotificationStatus.ACKNOWLEDGED
+                    ev.updated_at = now
+                    updated.append(ev)
+        for ev in updated:
+            self._broadcast_threadsafe({"type": "attention_event_acknowledged", "payload": ev.model_dump()})
+        if updated:
+            self._broadcast_threadsafe({"type": "attention_status", "payload": self.get_status().model_dump()})
+        return len(updated)
+
+    def get_quality_metrics(self) -> Dict[str, object]:
+        """Return pilot quality metrics for monitoring false alerts and response rate."""
+        with self._lock:
+            events = list(self._events)
+            surfaced = [e for e in events if e.notification_recommendation in (NotificationRecommendation.IMMEDIATE, NotificationRecommendation.DELAYED)]
+            helpful = sum(1 for e in events if e.feedback == "helpful")
+            false_positives = sum(1 for e in events if e.feedback == "false_positive")
+            snoozed = sum(1 for e in events if e.snoozed_until and e.snoozed_until > time.time() and not e.acknowledged)
+            avg_score = round(sum(e.score for e in surfaced) / len(surfaced), 1) if surfaced else 0.0
+            fp_rate = round((false_positives / len(surfaced)) * 100.0, 1) if surfaced else 0.0
+            return {
+                "total_evaluated": len(events),
+                "total_surfaced": len(surfaced),
+                "acknowledged": sum(1 for e in events if e.acknowledged),
+                "dismissed": sum(1 for e in events if e.notification_status == NotificationStatus.DISMISSED),
+                "snoozed": snoozed,
+                "helpful_feedback": helpful,
+                "false_positives": false_positives,
+                "false_positive_rate_pct": fp_rate,
+                "avg_alert_score": avg_score,
+            }
 
     def acknowledge_event(self, attention_event_id: str, current_time: Optional[float] = None) -> Optional[AttentionEvent]:
         """Acknowledge an attention event, suppressing repeated duplicate alerts while allowing material changes."""

@@ -7,11 +7,21 @@ import {
   TranscriptionStatusResponse,
   WebSocketMessage,
 } from '../types';
+import {
+  CheckIcon,
+  EditIcon,
+  SearchIcon,
+  StarIcon,
+  TrashIcon,
+  UsersIcon,
+  XIcon,
+} from './Icons';
 
 interface TranscriptPanelProps {
   httpUrl: string;
   subscribe: (listener: (msg: WebSocketMessage) => void) => () => void;
   sendMessage?: (msg: WebSocketMessage) => boolean;
+  onNotify?: (message: string) => void;
 }
 
 const SPEAKER_COLORS: Record<string, { bg: string; border: string; text: string; glow: string }> = {
@@ -73,8 +83,10 @@ function getSpeakerStyle(speakerId?: string | null) {
   return SPEAKER_COLORS[keys[idx]];
 }
 
-export function TranscriptPanel({ httpUrl, subscribe, sendMessage }: TranscriptPanelProps) {
+export function TranscriptPanel({ httpUrl, subscribe, sendMessage, onNotify }: TranscriptPanelProps) {
   const [transcripts, setTranscripts] = useState<TranscriptSegment[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterMode, setFilterMode] = useState<'all' | 'you' | 'questions' | 'starred'>('all');
   const [speakers, setSpeakers] = useState<Record<string, Speaker>>({
     user: {
       id: 'user',
@@ -155,29 +167,31 @@ export function TranscriptPanel({ httpUrl, subscribe, sendMessage }: TranscriptP
     }
   }, [httpUrl]);
 
-  // Start transcription
-  const handleStart = async () => {
-    setLoading(true);
-    setErrorMsg(null);
+  // Hydrate existing session transcript segments on mount/reconnect
+  const fetchSegments = useCallback(async () => {
     try {
-      const res = await localFetch(`${httpUrl}/transcription/start`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model_size: 'parakeet', language: 'en' }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err?.detail || `Start transcription failed (${res.status})`);
+      const res = await localFetch(`${httpUrl}/intelligence/segments`);
+      if (res.ok) {
+        const list: TranscriptSegment[] = await res.json();
+        setTranscripts(list);
       }
+    } catch {
+      // Ignore hydration errors during initial offline load
+    }
+  }, [httpUrl]);
 
-      const data: TranscriptionStatusResponse = await res.json();
-      setStatus(data);
-      fetchSpeakers();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to start transcription');
-    } finally {
-      setLoading(false);
+  const handleToggleBookmark = async (segmentId: string) => {
+    try {
+      const res = await localFetch(`${httpUrl}/intelligence/segments/${segmentId}/bookmark`, {
+        method: 'POST',
+      });
+      if (res.ok) {
+        const updated: TranscriptSegment = await res.json();
+        setTranscripts((prev) => prev.map((s) => (s.id === segmentId ? updated : s)));
+        onNotify?.(updated.bookmarked ? 'Moment bookmarked' : 'Bookmark removed');
+      }
+    } catch {
+      onNotify?.('Could not update bookmark');
     }
   };
 
@@ -313,6 +327,11 @@ export function TranscriptPanel({ httpUrl, subscribe, sendMessage }: TranscriptP
             };
           });
         }
+      } else if (msg.type === 'segment_updated' && msg.payload) {
+        const updated = msg.payload as TranscriptSegment;
+        setTranscripts((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      } else if (msg.type === 'session_cleared') {
+        setTranscripts([]);
       } else if (msg.type === 'speaker_detected' && msg.payload) {
         const spk = msg.payload as Speaker;
         setSpeakers((prev) => ({
@@ -361,7 +380,8 @@ export function TranscriptPanel({ httpUrl, subscribe, sendMessage }: TranscriptP
     fetchStatus();
     fetchMetrics();
     fetchSpeakers();
-  }, [fetchStatus, fetchMetrics, fetchSpeakers]);
+    fetchSegments();
+  }, [fetchStatus, fetchMetrics, fetchSpeakers, fetchSegments]);
 
   // Auto-scroll when new transcripts arrive
   useEffect(() => {
@@ -382,30 +402,60 @@ export function TranscriptPanel({ httpUrl, subscribe, sendMessage }: TranscriptP
         )
       : null;
 
-  const speakerList = Object.values(speakers);
+  const speakerStats = new Map<string, { count: number; duration: number }>();
+  for (const seg of transcripts) {
+    const sid = seg.speaker_id || (seg.source === 'microphone' ? 'user' : 'unknown');
+    const current = speakerStats.get(sid) || { count: 0, duration: 0 };
+    current.count += 1;
+    current.duration += seg.duration || 0;
+    speakerStats.set(sid, current);
+  }
+  const speakerList = Object.values(speakers).map((spk) => {
+    const live = speakerStats.get(spk.id);
+    if (transcripts.length > 0 && live) {
+      return { ...spk, segment_count: live.count, total_duration: roundFloat(live.duration) };
+    }
+    if (transcripts.length > 0 && !live) {
+      return { ...spk, segment_count: 0, total_duration: 0 };
+    }
+    return spk;
+  });
+  const totalDuration = speakerList.reduce((acc, s) => acc + (s.total_duration || 0), 0);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const visibleTranscripts = transcripts.filter((seg) => {
+    if (filterMode === 'you' && seg.source !== 'microphone' && seg.speaker_id !== 'user') return false;
+    if (filterMode === 'questions' && !seg.text.includes('?')) return false;
+    if (filterMode === 'starred' && !seg.bookmarked) return false;
+    if (normalizedQuery) {
+      const spkName = (speakers[seg.speaker_id || '']?.display_name || seg.speaker_display_name || '').toLowerCase();
+      return seg.text.toLowerCase().includes(normalizedQuery) || spkName.includes(normalizedQuery);
+    }
+    return true;
+  });
 
   return (
     <div className={`card transcript-card ${status.active ? 'transcript-card-active' : ''}`}>
       {/* Header */}
       <div className="card-header">
         <div className="card-title-group">
-          <span className="card-icon">👥</span>
+          <span className="card-icon"><UsersIcon size={17} /></span>
           <div>
             <h3>Conversation transcript</h3>
             <span className="card-subtitle">
-              Rename a speaker to use their name in future alerts.
+              Search, bookmark key moments, and rename callers for clearer alerts.
             </span>
           </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           {status.active ? (
-            <span className="recording-indicator" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', borderColor: 'rgba(16, 185, 129, 0.35)' }}>
-              <span className="recording-dot" style={{ backgroundColor: '#10b981', boxShadow: '0 0 10px #10b981' }}></span>
-              ACTIVE
+            <span className="recording-indicator">
+              <span className="recording-dot"></span>
+              Live
             </span>
           ) : (
-            <span className="phase-pill">Stopped</span>
+            <span className="phase-pill">Standby</span>
           )}
         </div>
       </div>
@@ -427,129 +477,163 @@ export function TranscriptPanel({ httpUrl, subscribe, sendMessage }: TranscriptP
 
         {/* Configuration Controls Bar */}
         <div className="transcription-controls-bar">
-          <p className="control-inline">English · On-device transcription</p>
+          <p className="control-inline helper-copy">
+            On-device transcript · {status.active ? 'Listening live' : 'Start listening in Call room or run a demo call'}
+          </p>
 
           {/* Action buttons */}
           <div className="action-row">
-            {!status.active ? (
+            {status.active && (
               <button
-                className="btn btn-primary btn-transcribe-start"
-                onClick={handleStart}
-                disabled={loading}
-              >
-                <span>{loading ? 'Starting...' : '▶ Start Transcription'}</span>
-              </button>
-            ) : (
-              <button
-                className="btn btn-danger btn-transcribe-stop"
+                type="button"
+                className="btn btn-danger btn-sm"
                 onClick={handleStop}
                 disabled={loading}
               >
-                <span>{loading ? 'Stopping...' : '⏹ Stop Transcription'}</span>
+                <span>{loading ? 'Stopping...' : 'Stop listening'}</span>
               </button>
             )}
 
             <button
+              type="button"
               className="btn-icon-labeled"
               onClick={handleClear}
               disabled={transcripts.length === 0}
-              title="Clear all transcripts"
+              title="Clear visible transcript list"
             >
-              🗑️ Clear
+              <TrashIcon size={14} /> Clear view
             </button>
 
             <button
+              type="button"
               className={`btn-icon-labeled ${autoScroll ? 'btn-active' : ''}`}
               onClick={() => setAutoScroll(!autoScroll)}
               title="Toggle automatic scrolling"
             >
-              ⬇️ Auto-scroll: {autoScroll ? 'ON' : 'OFF'}
+              Auto-scroll: {autoScroll ? 'On' : 'Off'}
             </button>
+          </div>
+        </div>
+
+        {/* Search & Filters */}
+        <div className="transcript-filter-bar">
+          <div className="search-input-wrap">
+            <SearchIcon size={15} />
+            <input
+              id="transcript-search"
+              name="transcript-search"
+              type="search"
+              aria-label="Search transcript"
+              placeholder="Search words or speaker names..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+          <div className="filter-chip-group" role="group" aria-label="Filter transcript">
+            {(['all', 'you', 'questions', 'starred'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={`filter-pill ${filterMode === mode ? 'active' : ''}`}
+                onClick={() => setFilterMode(mode)}
+              >
+                {mode === 'all' ? 'All' : mode === 'you' ? 'You' : mode === 'questions' ? 'Questions' : 'Starred'}
+              </button>
+            ))}
           </div>
         </div>
 
         {/* Phase 3: Active Session Speakers Strip */}
         <div className="speaker-registry-strip">
           <div className="speaker-registry-label">
-            <span style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#94a3b8' }}>
-              Conversation Speakers ({speakerList.length})
-            </span>
+            <span className="eyebrow">Speakers ({speakerList.length})</span>
           </div>
           <div className="speaker-badges-scroll">
             {speakerList.map((spk) => {
-              const style = getSpeakerStyle(spk.id);
               const isEditing = editingSpeakerId === spk.id;
+              const share = totalDuration > 0 ? Math.round(((spk.total_duration || 0) / totalDuration) * 100) : 0;
 
               return (
                 <div
                   key={spk.id}
                   className="speaker-badge-card"
                   style={{
-                    backgroundColor: style.bg,
-                    borderColor: style.border,
+                    backgroundColor: '#151c17',
+                    borderColor: '#2d3a30',
                   }}
                 >
                   <div className="speaker-badge-header">
-                    <span className="speaker-badge-icon" style={{ color: style.text }}>
-                      {spk.is_local_user ? '🎙️' : '👤'}
-                    </span>
                     {isEditing ? (
                       <div className="speaker-rename-inline">
                         <input
+                          id={`rename-speaker-${spk.id}`}
+                          name={`rename-speaker-${spk.id}`}
+                          aria-label={`New name for ${spk.display_name}`}
                           type="text"
                           className="rename-input"
                           value={editNameValue}
                           onChange={(e) => setEditNameValue(e.target.value)}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleSaveRename(spk.id);
+                            if (e.key === 'Enter') void handleSaveRename(spk.id);
                             if (e.key === 'Escape') handleCancelRename();
                           }}
                           autoFocus
                           disabled={savingSpeaker}
                         />
                         <button
+                          type="button"
                           className="btn-rename-save"
-                          onClick={() => handleSaveRename(spk.id)}
+                          onClick={() => void handleSaveRename(spk.id)}
                           disabled={savingSpeaker}
+                          aria-label="Save display name"
                           title="Save display name"
                         >
-                          ✓
+                          <CheckIcon size={13} />
                         </button>
                         <button
+                          type="button"
                           className="btn-rename-cancel"
                           onClick={handleCancelRename}
                           disabled={savingSpeaker}
+                          aria-label="Cancel rename"
                           title="Cancel"
                         >
-                          ✕
+                          <XIcon size={13} />
                         </button>
                       </div>
                     ) : (
                       <div className="speaker-name-display-group">
-                        <span className="speaker-display-name" style={{ color: style.text }}>
+                        <span className="speaker-display-name" style={{ color: spk.is_local_user ? '#c6f582' : '#f2f5ef' }}>
                           {spk.display_name}
                         </span>
                         <button
+                          type="button"
                           className="btn-inline-rename-trigger"
                           onClick={() => handleStartRename(spk.id, spk.display_name)}
+                          aria-label={`Rename ${spk.display_name}`}
                           title={`Rename ${spk.display_name}`}
                         >
-                          ✎
+                          <EditIcon size={11} /> Rename
                         </button>
                       </div>
                     )}
                   </div>
                   <div className="speaker-badge-stats">
                     <span className="speaker-stat-pill">
-                      {spk.is_local_user ? 'Mic (You)' : 'System Audio'}
+                      {spk.is_local_user ? 'Your mic' : 'Caller'}
                     </span>
                     <span className="speaker-stat-pill">
                       {spk.segment_count} turn{spk.segment_count !== 1 ? 's' : ''}
                     </span>
                     <span className="speaker-stat-pill">
-                      {spk.total_duration ? `${Math.round(spk.total_duration)}s` : '0s'}
+                      {spk.total_duration ? `${Math.round(spk.total_duration)}s (${share}%)` : '0s'}
                     </span>
                   </div>
+                  {totalDuration > 0 && (
+                    <div className="talk-share-bar" aria-hidden="true">
+                      <div className="talk-share-fill" style={{ width: `${share}%`, background: spk.is_local_user ? '#c6f582' : '#4ade80' }} />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -559,27 +643,27 @@ export function TranscriptPanel({ httpUrl, subscribe, sendMessage }: TranscriptP
         {/* Real-time Telemetry Stats */}
         <div className="metrics-strip">
           <div className="metric-pill">
-            <span className="metric-label">Segments:</span>
+            <span className="metric-label">Utterances:</span>
             <span className="metric-value">{totalSegments}</span>
           </div>
           <div className="metric-pill">
-            <span className="metric-label">Speakers:</span>
-            <span className="metric-value">{speakerList.length}</span>
+            <span className="metric-label">Showing:</span>
+            <span className="metric-value">{visibleTranscripts.length}</span>
           </div>
           {avgLatency !== null && (
             <div className="metric-pill">
-              <span className="metric-label">Avg Latency:</span>
+              <span className="metric-label">Avg latency:</span>
               <span className="metric-value">{avgLatency} ms</span>
             </div>
           )}
           <div className="metric-pill">
-            <span className="metric-label">Mic Pipeline:</span>
+            <span className="metric-label">Microphone:</span>
             <span className={`status-tag status-${status.microphone.state}`}>
               {status.microphone.state}
             </span>
           </div>
           <div className="metric-pill">
-            <span className="metric-label">Sys Pipeline:</span>
+            <span className="metric-label">Call audio:</span>
             <span className={`status-tag status-${status.system_audio.state}`}>
               {status.system_audio.state}
             </span>
@@ -588,17 +672,18 @@ export function TranscriptPanel({ httpUrl, subscribe, sendMessage }: TranscriptP
 
         {/* Live Conversation Stream Area */}
         <div className="transcript-stream-box" ref={streamRef}>
-          {transcripts.length === 0 ? (
+          {visibleTranscripts.length === 0 ? (
             <div className="transcript-empty-state">
-              <div className="empty-icon">🎧</div>
-              <h4>No conversation speech recorded yet</h4>
+              <h4>{transcripts.length === 0 ? 'No speech captured yet' : 'No matching lines'}</h4>
               <p>
-                Start listening in the call room. Spoken words will appear here as each speaker finishes a phrase.
+                {transcripts.length === 0
+                  ? 'Start listening in Call room—or click Try demo call to test with realistic dialogue.'
+                  : 'Clear your search or switch filter chips to see all utterances.'}
               </p>
             </div>
           ) : (
             <div className="transcript-list">
-              {transcripts.map((seg) => {
+              {visibleTranscripts.map((seg) => {
                 const isMic = seg.source === 'microphone';
                 const spkId = seg.speaker_id || (isMic ? 'user' : 'unknown');
                 const speakerInfo = speakers[spkId];
@@ -615,50 +700,44 @@ export function TranscriptPanel({ httpUrl, subscribe, sendMessage }: TranscriptP
                 return (
                   <div
                     key={seg.id}
-                    className={`transcript-bubble-wrapper ${
-                      isMic ? 'source-user' : 'source-system'
-                    }`}
+                    className={`transcript-bubble-wrapper ${isMic ? 'source-user' : 'source-system'} ${seg.bookmarked ? 'is-bookmarked' : ''}`}
                   >
                     <div className="bubble-header">
                       <div className="speaker-identity">
-                        <span
-                          className="speaker-avatar-circle"
-                          style={{
-                            backgroundColor: spkStyle.bg,
-                            borderColor: spkStyle.border,
-                            color: spkStyle.text,
-                          }}
-                        >
-                          {isMic ? '🎙️' : '👤'}
-                        </span>
-
                         {isEditing ? (
                           <div className="bubble-rename-inline">
                             <input
+                              id={`bubble-rename-${seg.id}`}
+                              name={`bubble-rename-${seg.id}`}
+                              aria-label={`New name for ${displayName}`}
                               type="text"
                               className="rename-input-sm"
                               value={editNameValue}
                               onChange={(e) => setEditNameValue(e.target.value)}
                               onKeyDown={(e) => {
-                                if (e.key === 'Enter') handleSaveRename(spkId);
+                                if (e.key === 'Enter') void handleSaveRename(spkId);
                                 if (e.key === 'Escape') handleCancelRename();
                               }}
                               autoFocus
                               disabled={savingSpeaker}
                             />
                             <button
+                              type="button"
                               className="btn-rename-save-sm"
-                              onClick={() => handleSaveRename(spkId)}
+                              onClick={() => void handleSaveRename(spkId)}
                               disabled={savingSpeaker}
+                              aria-label="Save speaker name"
                             >
-                              ✓
+                              <CheckIcon size={12} />
                             </button>
                             <button
+                              type="button"
                               className="btn-rename-cancel-sm"
                               onClick={handleCancelRename}
                               disabled={savingSpeaker}
+                              aria-label="Cancel rename"
                             >
-                              ✕
+                              <XIcon size={12} />
                             </button>
                           </div>
                         ) : (
@@ -666,40 +745,48 @@ export function TranscriptPanel({ httpUrl, subscribe, sendMessage }: TranscriptP
                             <span
                               className="speaker-pill"
                               style={{
-                                backgroundColor: spkStyle.bg,
-                                borderColor: spkStyle.border,
-                                color: spkStyle.text,
+                                backgroundColor: isMic ? 'rgba(198,245,130,0.14)' : spkStyle.bg,
+                                borderColor: isMic ? 'rgba(198,245,130,0.4)' : spkStyle.border,
+                                color: isMic ? '#d8f9a6' : spkStyle.text,
                               }}
                             >
                               {displayName}
                             </span>
                             <button
+                              type="button"
                               className="btn-bubble-rename-trigger"
                               onClick={() => handleStartRename(spkId, displayName)}
+                              aria-label={`Rename ${displayName}`}
                               title={`Rename ${displayName}`}
                             >
-                              ✎
+                              <EditIcon size={11} />
                             </button>
                           </div>
                         )}
 
                         <span className="source-stream-tag">
-                          {isMic ? 'Microphone' : 'System Loopback'}
+                          {isMic ? 'Your mic' : 'Call audio'}
                         </span>
                       </div>
 
                       <div className="bubble-meta">
+                        <button
+                          type="button"
+                          className={`bookmark-btn ${seg.bookmarked ? 'active' : ''}`}
+                          onClick={() => void handleToggleBookmark(seg.id)}
+                          aria-pressed={!!seg.bookmarked}
+                          aria-label={seg.bookmarked ? 'Remove bookmark' : 'Bookmark utterance'}
+                        >
+                          <StarIcon size={12} filled={!!seg.bookmarked} />
+                          {seg.bookmarked ? 'Starred' : 'Star'}
+                        </button>
                         {seg.speaker_confidence !== null && seg.speaker_confidence !== undefined && (
                           <span
                             className="meta-spk-conf"
-                            title={`Speaker attribution confidence: ${Math.round(seg.speaker_confidence * 100)}%`}
+                            title={`Speaker confidence: ${Math.round(seg.speaker_confidence * 100)}%`}
                           >
-                            🎯 {Math.round(seg.speaker_confidence * 100)}%
+                            {Math.round(seg.speaker_confidence * 100)}%
                           </span>
-                        )}
-                        {seg.language && <span className="meta-lang">{seg.language.toUpperCase()}</span>}
-                        {seg.confidence !== null && seg.confidence !== undefined && (
-                          <span className="meta-conf">{Math.round(seg.confidence * 100)}%</span>
                         )}
                         <span className="meta-time">{timeString}</span>
                       </div>
@@ -744,9 +831,8 @@ export function TranscriptPanel({ httpUrl, subscribe, sendMessage }: TranscriptP
       </div>
 
       <div className="card-footer">
-        <span>VAD: Silero ONNX (16 kHz)</span>
-        <span>Diarization: CAM++ VoxCeleb Embedding</span>
-        <span>ASR: {status.model_size === 'parakeet' ? 'NVIDIA Parakeet' : 'CTranslate2 faster-whisper'}</span>
+        <span>On-device speech processing</span>
+        <span>Press star on any line to pin it to your recap</span>
       </div>
     </div>
   );

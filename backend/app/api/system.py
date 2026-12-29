@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import platform
 import secrets
 import signal
 import sys
@@ -165,6 +166,66 @@ async def shutdown(
     return ShutdownResponse(
         status="shutting_down",
         message="Application shutdown initiated successfully",
+    )
+
+
+class SystemInfoResponse(BaseModel):
+    """Cross-platform runtime metadata for UI adaptation without OS-hardcoded copy."""
+
+    app_name: str
+    version: str
+    environment: str
+    platform: str
+    os_label: str
+    data_dir: str
+    models_dir: str
+    audio_backend_label: str
+    audio_isolation_hint: str
+    notification_label: str
+    simulator_enabled: bool
+
+
+@router.get("/info", response_model=SystemInfoResponse)
+async def get_system_info() -> SystemInfoResponse:
+    """Return platform-aware runtime metadata and capabilities."""
+    plat = sys.platform
+    if plat == "win32":
+        os_label = "Windows"
+        audio_backend_label = "Microphone & WASAPI Loopback"
+        audio_isolation_hint = (
+            "Choose the same output in your meeting app. CallRizer can hear other apps on that device. "
+            "To isolate the call, route other apps to a different output in Windows Volume mixer."
+        )
+        notification_label = "Enable native Windows notifications"
+    elif plat == "darwin":
+        os_label = f"macOS {platform.mac_ver()[0]}".strip()
+        audio_backend_label = "Microphone & CoreAudio Output"
+        audio_isolation_hint = (
+            "On macOS, CoreAudio does not expose direct system loopback. For isolated meeting audio, "
+            "use the Chrome Google Meet companion extension or a virtual loopback device such as BlackHole."
+        )
+        notification_label = "Enable desktop notifications"
+    else:
+        os_label = platform.system() or "Linux"
+        audio_backend_label = "Microphone & System Audio Loopback"
+        audio_isolation_hint = (
+            "Choose the same output used by your meeting app, or use the Chrome Google Meet companion "
+            "extension to isolate a single browser call tab."
+        )
+        notification_label = "Enable desktop notifications"
+
+    return SystemInfoResponse(
+        app_name="CallRizer",
+        version=settings.APP_VERSION,
+        environment=settings.ENV,
+        platform=plat,
+        os_label=os_label,
+        data_dir=str(settings.APP_DATA_DIR),
+        models_dir=str(settings.MODELS_DIR),
+        audio_backend_label=audio_backend_label,
+        audio_isolation_hint=audio_isolation_hint,
+        notification_label=notification_label,
+        simulator_enabled=not settings.is_production,
     )
 
 

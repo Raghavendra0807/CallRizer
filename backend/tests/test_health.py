@@ -20,7 +20,7 @@ def test_health_check_endpoint(client):
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ok"
-    assert data["app"] == "Callrizer Backend"
+    assert data["app"] == "CallRizer Backend"
     assert data["version"] == settings.APP_VERSION
     assert "uptime_seconds" in data
     assert "active_websockets" in data

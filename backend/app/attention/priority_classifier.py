@@ -59,6 +59,10 @@ class PriorityClassifier:
             if event_type != AttentionEventType.DEADLINE_CHANGE:
                 priority = PriorityLevel.LOW
 
+        # Guardrail C2: User's own accepted self-commitments should not interrupt the user
+        if task and task.status == TaskStatus.ACCEPTED and task.assigned_by == "user":
+            priority = PriorityLevel.LOW
+
         # Guardrail D: Ambiguous / Uncertain statements must NEVER exceed MEDIUM
         if task and task.status == TaskStatus.UNCERTAIN:
             if priority in (PriorityLevel.CRITICAL, PriorityLevel.HIGH):

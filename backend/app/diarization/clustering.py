@@ -136,6 +136,8 @@ class OnlineSpeakerClustering:
             best_similarity = -1.0
 
             for spk_id, cluster in self._clusters.items():
+                if cluster.centroid.shape != embedding.shape:
+                    continue
                 sim = float(np.dot(embedding, cluster.centroid))
                 if sim > best_similarity:
                     best_similarity = sim

@@ -75,7 +75,7 @@ class TaskExtractor:
 
         # Acceptance & Rejection patterns
         self._accept_patterns = [
-            r"\b(i\'ll (handle|take care of|do|finish)|sure, i\'ll|i can do that|happy to handle)\b",
+            r"\b(i\'ll (handle|take care of|do|finish)|sure, i\'ll|i can do that|happy to handle|i\'m on it|will do|got it,?\s*i\'ll|sure thing,?\s*i\'ll)\b",
         ]
         self._decline_patterns = [
             r"\b(i can\'t (do|handle|take)|won\'t be able to|unable to handle|decline)\b",
@@ -107,7 +107,8 @@ class TaskExtractor:
             target_task = self.reference_resolver.resolve_target_task(text, recent_segments)
             if target_task:
                 deadline_match = self._deadline_regex.search(text)
-                new_deadline = deadline_match.group(0) if deadline_match else text
+                raw_deadline = deadline_match.group(0) if deadline_match else text
+                new_deadline = re.sub(r"^(?:to|by|before|until|due(?:\s+by)?|deadline\s+is)\s+", "", raw_deadline, flags=re.IGNORECASE).strip()
                 target_task.deadline_text = new_deadline
                 target_task.normalized_deadline = normalize_deadline_phrase(new_deadline)
                 if segment.id not in target_task.evidence_segment_ids:
@@ -183,7 +184,12 @@ class TaskExtractor:
 
         # Extract deadline if mentioned
         deadline_match = self._deadline_regex.search(text)
-        deadline_text = deadline_match.group(0) if deadline_match else None
+        raw_deadline = deadline_match.group(0) if deadline_match else None
+        deadline_text = (
+            re.sub(r"^(?:to|by|before|until|due(?:\s+by)?|deadline\s+is)\s+", "", raw_deadline, flags=re.IGNORECASE).strip()
+            if raw_deadline
+            else None
+        )
         normalized_deadline = normalize_deadline_phrase(deadline_text) if deadline_text else None
 
         # Resolve Addressee
@@ -215,9 +221,17 @@ class TaskExtractor:
                 task_status = TaskStatus.UNCERTAIN
                 confidence = 0.50
 
-        # Construct title from cleaned text
-        clean_title = re.sub(r"^(hey\s+[a-zA-Z]+[,\s]+|[a-zA-Z]+[,\s]+please\s+|please\s+|we need to\s+|i\'ll\s+)", "", text, flags=re.IGNORECASE).strip()
-        clean_title = clean_title[0].upper() + clean_title[1:] if clean_title else "Action Item"
+        # Construct concise title from cleaned text
+        clean_title = re.sub(
+            r"^(hey\s+[a-zA-Z]+[,\s]+|[a-zA-Z]+[,\s]+(?:please\s+|can you\s+|could you\s+|would you\s+)?|please\s+|we need to\s+|i\'ll\s+|i will\s+|i am going to\s+)",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        ).strip()
+        clean_title = re.sub(r"[.!?]+$", "", clean_title).strip()
+        if len(clean_title) > 76:
+            clean_title = clean_title[:73].rsplit(" ", 1)[0] + "..."
+        clean_title = clean_title[0].upper() + clean_title[1:] if clean_title else "Action item"
 
         # Check for duplicate prevention
         existing = self.reference_resolver.resolve_target_task(text, recent_segments)

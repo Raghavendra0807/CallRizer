@@ -42,6 +42,7 @@ class TranscriptSegment(BaseModel):
     speaker_display_name: Optional[str] = Field(default=None, description="User-friendly speaker label (e.g. 'You', 'Speaker 1')")
     speaker_confidence: Optional[float] = Field(default=None, description="Speaker attribution confidence score")
     attribution_status: str = Field(default="assigned", description="'assigned', 'unassigned', or 'manual'")
+    bookmarked: bool = Field(default=False, description="True if user bookmarked this moment during the call")
     words: Optional[List[Dict[str, Any]]] = Field(default=None, description="Word-level timestamps and confidence")
 
 

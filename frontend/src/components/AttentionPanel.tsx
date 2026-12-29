@@ -8,15 +8,40 @@ import {
   PriorityLevel,
   WebSocketMessage,
 } from '../types';
+import { BellIcon, CheckIcon, ClockIcon, XIcon } from './Icons';
 
 interface AttentionPanelProps {
   httpUrl: string;
   subscribe: (listener: (msg: WebSocketMessage) => void) => () => void;
   sendMessage?: (msg: WebSocketMessage) => boolean;
   highlightEventId?: string | null;
+  notificationLabel?: string;
+  onNotify?: (message: string) => void;
 }
 
-export function AttentionPanel({ httpUrl, subscribe, highlightEventId }: AttentionPanelProps) {
+function isEventActive(e: AttentionEvent): boolean {
+  if (
+    !e.requires_attention ||
+    e.acknowledged ||
+    e.notification_status === 'dismissed' ||
+    e.notification_status === 'suppressed' ||
+    e.notification_recommendation === 'suppress'
+  ) {
+    return false;
+  }
+  if (e.snoozed_until && e.snoozed_until > Date.now() / 1000) {
+    return false;
+  }
+  return true;
+}
+
+export function AttentionPanel({
+  httpUrl,
+  subscribe,
+  highlightEventId,
+  notificationLabel = 'Enable desktop notifications',
+  onNotify,
+}: AttentionPanelProps) {
   const [activeTab, setActiveTab] = useState<'alerts' | 'history' | 'summary' | 'preferences'>('alerts');
   const [events, setEvents] = useState<AttentionEvent[]>([]);
   const [summary, setSummary] = useState<AttentionSummary | null>(null);
@@ -27,6 +52,7 @@ export function AttentionPanel({ httpUrl, subscribe, highlightEventId }: Attenti
     alert_on_deadline_changes: true,
     alert_on_unanswered_questions: true,
     alert_on_commitments: true,
+    alert_on_watchlist_keywords: true,
     allow_medium_priority_alerts: false,
     cooldown_seconds: 30,
     enable_digest_mode: false,
@@ -140,26 +166,94 @@ export function AttentionPanel({ httpUrl, subscribe, highlightEventId }: Attenti
     }
   };
 
-  // Save Preferences
+  // Save only preference fields edited in this panel to avoid overwriting Settings fields
   const handleSavePreferences = async (newPrefs: AttentionPreferences) => {
     setSavingPrefs(true);
     setPrefsSuccess(false);
+    const patchPayload: Partial<AttentionPreferences> = {
+      enable_native_notifications: newPrefs.enable_native_notifications,
+      quiet_mode: newPrefs.quiet_mode,
+      quiet_mode_override_critical: newPrefs.quiet_mode_override_critical,
+      notification_sound: newPrefs.notification_sound,
+      alert_on_direct_questions: newPrefs.alert_on_direct_questions,
+      alert_on_assigned_tasks: newPrefs.alert_on_assigned_tasks,
+      alert_on_deadline_changes: newPrefs.alert_on_deadline_changes,
+      alert_on_unanswered_questions: newPrefs.alert_on_unanswered_questions,
+      alert_on_commitments: newPrefs.alert_on_commitments,
+      alert_on_watchlist_keywords: newPrefs.alert_on_watchlist_keywords ?? true,
+      allow_medium_priority_alerts: newPrefs.allow_medium_priority_alerts,
+      enable_digest_mode: newPrefs.enable_digest_mode,
+      cooldown_seconds: newPrefs.cooldown_seconds,
+    };
     try {
       const res = await localFetch(`${httpUrl}/attention/preferences`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newPrefs),
+        body: JSON.stringify(patchPayload),
       });
       if (res.ok) {
         const updated = await res.json();
         setPreferences(updated);
         setPrefsSuccess(true);
+        onNotify?.('Alert preferences saved');
         setTimeout(() => setPrefsSuccess(false), 2500);
       }
     } catch (err) {
       console.error('Failed to update attention preferences:', err);
     } finally {
       setSavingPrefs(false);
+    }
+  };
+
+  const handleSnooze = async (eventId: string) => {
+    try {
+      const res = await localFetch(`${httpUrl}/attention/events/${eventId}/snooze`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ minutes: 5 }),
+      });
+      if (res.ok) {
+        const updated: AttentionEvent = await res.json();
+        setEvents((prev) => prev.map((e) => (e.attention_event_id === eventId ? updated : e)));
+        onNotify?.('Alert snoozed for 5 minutes');
+      }
+    } catch (err) {
+      console.error('Failed to snooze event:', err);
+    }
+  };
+
+  const handleFeedback = async (eventId: string, feedback: 'helpful' | 'false_positive') => {
+    try {
+      const res = await localFetch(`${httpUrl}/attention/events/${eventId}/feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ feedback }),
+      });
+      if (res.ok) {
+        const updated: AttentionEvent = await res.json();
+        setEvents((prev) => prev.map((e) => (e.attention_event_id === eventId ? updated : e)));
+        onNotify?.(
+          feedback === 'false_positive'
+            ? 'Dismissed as not for you (logged to false-alert rate)'
+            : 'Marked helpful'
+        );
+      }
+    } catch (err) {
+      console.error('Failed to send feedback:', err);
+    }
+  };
+
+  const handleAcknowledgeAll = async () => {
+    try {
+      const res = await localFetch(`${httpUrl}/attention/events/acknowledge-all`, {
+        method: 'POST',
+      });
+      if (res.ok) {
+        void fetchAttentionData();
+        onNotify?.('All pending alerts acknowledged');
+      }
+    } catch (err) {
+      console.error('Failed to acknowledge all:', err);
     }
   };
 
@@ -195,10 +289,8 @@ export function AttentionPanel({ httpUrl, subscribe, highlightEventId }: Attenti
     return () => unsubscribe();
   }, [fetchAttentionData, subscribe, highlightEventId]);
 
-  // Filtered active alerts (requires attention and not dismissed/acknowledged)
-  const activeAlerts = events.filter(
-    (e) => e.requires_attention && !e.acknowledged && e.notification_status !== 'dismissed'
-  );
+  // Filtered active alerts (requires attention, not dismissed/acknowledged/snoozed)
+  const activeAlerts = events.filter(isEventActive);
 
   // Filtered history list
   const filteredEvents = events.filter((e) => {
@@ -224,15 +316,20 @@ export function AttentionPanel({ httpUrl, subscribe, highlightEventId }: Attenti
     <div className="card attention-panel">
       <div className="card-header">
         <div className="card-title-group">
-          <span className="card-icon">◉</span>
+          <span className="card-icon"><BellIcon size={17} /></span>
           <div>
             <h3>Alert inbox</h3>
-            <p className="panel-subtitle">Questions and requests that need your response.</p>
+            <p className="panel-subtitle">Questions, tasks, and keywords that need your attention.</p>
           </div>
         </div>
-        <div className="panel-header-badges">
+        <div className="panel-header-badges" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           {activeAlerts.length > 0 && (
-            <span className="alert-count-pill">{activeAlerts.length} Action Needed</span>
+            <>
+              <span className="alert-count-pill">{activeAlerts.length} action needed</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleAcknowledgeAll()}>
+                <CheckIcon size={13} /> Clear all
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -287,15 +384,18 @@ export function AttentionPanel({ httpUrl, subscribe, highlightEventId }: Attenti
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       {ev.delivered_at && (
-                        <span className="delivery-status-badge badge-delivered">✓ Delivered</span>
+                        <span className="delivery-status-badge badge-delivered">Delivered</span>
                       )}
                       {ev.delivery_error && (
-                        <span className="delivery-status-badge badge-failed" title={ev.delivery_error}>
-                          ⚠ Failed
+                        <span
+                          className="delivery-status-badge badge-quiet"
+                          title={ev.delivery_error}
+                        >
+                          {ev.delivery_error.toLowerCase().includes('permission') ? 'In-app only' : 'Delivery unavailable'}
                         </span>
                       )}
                       {preferences.quiet_mode && (
-                        <span className="delivery-status-badge badge-quiet">🔕 Muted</span>
+                        <span className="delivery-status-badge badge-quiet">Muted</span>
                       )}
                       <span className="alert-recommendation-tag">
                         Action: {ev.notification_recommendation}
@@ -303,18 +403,46 @@ export function AttentionPanel({ httpUrl, subscribe, highlightEventId }: Attenti
                     </div>
                   </div>
 
-                  <h4 className="alert-title">{ev.speaker_name || 'Meeting speaker'}</h4>
+                  <h4 className="alert-title">{ev.matched_keyword ? ev.title : ev.speaker_name || 'Meeting speaker'}</h4>
                   <p className="alert-description">{ev.spoken_text || ev.description}</p>
-                  <div className="alert-action-bar">
+                  {ev.context_snippet && (
+                    <div className="alert-context-box">
+                      <strong>Before this:</strong> {ev.context_snippet}
+                    </div>
+                  )}
+                  {ev.score_breakdown && ev.score_breakdown.length > 0 && (
+                    <div className="score-breakdown-chips" aria-label="Score breakdown">
+                      {ev.score_breakdown.map((reason, idx) => (
+                        <span key={idx} className="score-chip">{reason}</span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="alert-action-bar" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                     <button
+                      type="button"
                       className="btn-primary-sm"
-                      onClick={() => handleAcknowledge(ev.attention_event_id)}
+                      onClick={() => void handleAcknowledge(ev.attention_event_id)}
                     >
-                      ✓ Acknowledge
+                      <CheckIcon size={13} /> Got it
                     </button>
                     <button
+                      type="button"
                       className="btn-secondary-sm"
-                      onClick={() => handleDismiss(ev.attention_event_id)}
+                      onClick={() => void handleSnooze(ev.attention_event_id)}
+                    >
+                      <ClockIcon size={13} /> Snooze 5m
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary-sm"
+                      onClick={() => void handleFeedback(ev.attention_event_id, 'false_positive')}
+                    >
+                      <XIcon size={13} /> Not for me
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary-sm"
+                      onClick={() => void handleDismiss(ev.attention_event_id)}
                     >
                       Dismiss
                     </button>
@@ -345,24 +473,24 @@ export function AttentionPanel({ httpUrl, subscribe, highlightEventId }: Attenti
 
             {/* Upcoming Deadlines */}
             <div className="summary-section">
-              <h4 className="summary-section-title">⏱️ Upcoming Deadlines</h4>
+              <h4 className="summary-section-title">Upcoming deadlines</h4>
               {summary && summary.upcoming_deadlines.length > 0 ? (
                 <ul className="summary-deadline-list">
                   {summary.upcoming_deadlines.map((dl, idx) => (
                     <li key={idx} className="deadline-item">
-                      <span className="deadline-dot">●</span>
+                      <span className="deadline-dot" aria-hidden="true">●</span>
                       <span>{dl}</span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-muted-italic">No upcoming deadlines detected in active discussion.</p>
+                <p className="helper-copy">No upcoming deadlines detected in active discussion.</p>
               )}
             </div>
 
             {/* Key Developments */}
             <div className="summary-section">
-              <h4 className="summary-section-title">📌 Key Developments</h4>
+              <h4 className="summary-section-title">Key developments</h4>
               {summary && summary.key_developments.length > 0 ? (
                 <ul className="key-developments-list">
                   {summary.key_developments.map((dev, idx) => (
@@ -372,7 +500,7 @@ export function AttentionPanel({ httpUrl, subscribe, highlightEventId }: Attenti
                   ))}
                 </ul>
               ) : (
-                <p className="text-muted-italic">No critical developments recorded yet.</p>
+                <p className="helper-copy">No critical developments recorded yet.</p>
               )}
             </div>
           </div>
@@ -395,9 +523,9 @@ export function AttentionPanel({ httpUrl, subscribe, highlightEventId }: Attenti
 
             <div className="history-event-list">
               {filteredEvents.length === 0 ? (
-                <p className="text-muted-italic" style={{ padding: '16px' }}>
-                  No historical events matching filter.
-                </p>
+                <div className="empty-panel-state">
+                  <p>No historical events match this filter.</p>
+                </div>
               ) : (
                 filteredEvents.map((ev) => (
                   <div key={ev.attention_event_id} className="history-event-row">
@@ -408,15 +536,17 @@ export function AttentionPanel({ httpUrl, subscribe, highlightEventId }: Attenti
                       <div>
                         <div className="history-title">{ev.title}</div>
                         <div className="history-desc">{ev.speaker_name} · {ev.spoken_text || ev.description}</div>
-                        <div className="history-sub text-muted">
-                          Score: {ev.score} &bull; Policy: {ev.notification_recommendation} &bull; Status: {ev.notification_status}
+                        <div className="history-sub helper-copy">
+                          Score: {ev.score} · Status: {ev.notification_status}
+                          {ev.feedback ? ` · Feedback: ${ev.feedback.replace('_', ' ')}` : ''}
                         </div>
                       </div>
                     </div>
-                    {ev.requires_attention && !ev.acknowledged && (
+                    {ev.requires_attention && !ev.acknowledged && ev.notification_status !== 'dismissed' && (
                       <button
-                        className="btn-xs"
-                        onClick={() => handleAcknowledge(ev.attention_event_id)}
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => void handleAcknowledge(ev.attention_event_id)}
                       >
                         Acknowledge
                       </button>
@@ -431,143 +561,203 @@ export function AttentionPanel({ httpUrl, subscribe, highlightEventId }: Attenti
         {/* TAB 4: PREFERENCES */}
         {activeTab === 'preferences' && (
           <div className="preferences-form">
-            <h4 style={{ marginBottom: '12px' }}>Desktop Notification &amp; Quiet Mode Controls</h4>
+            <h4 style={{ marginBottom: '10px' }}>Desktop notifications &amp; quiet mode</h4>
 
-            <label className="pref-toggle-label">
+            <label className="pref-toggle-label" htmlFor="pref-native-notifications">
               <input
+                id="pref-native-notifications"
+                name="pref-native-notifications"
                 type="checkbox"
                 checked={preferences.enable_native_notifications}
                 onChange={(e) =>
                   setPreferences({ ...preferences, enable_native_notifications: e.target.checked })
                 }
               />
-              <span><strong>Enable Native Windows Notifications</strong> (OS desktop toast popups)</span>
+              <span><strong>{notificationLabel}</strong> (OS desktop pop-ups)</span>
             </label>
 
-            <label className="pref-toggle-label">
+            <label className="pref-toggle-label" htmlFor="pref-quiet-mode">
               <input
+                id="pref-quiet-mode"
+                name="pref-quiet-mode"
                 type="checkbox"
                 checked={preferences.quiet_mode}
                 onChange={(e) =>
                   setPreferences({ ...preferences, quiet_mode: e.target.checked })
                 }
               />
-              <span><strong>Quiet Mode (Do Not Disturb)</strong> — Mute desktop alerts while preserving session history</span>
+              <span><strong>Quiet mode</strong> — Mute pop-ups while keeping session history</span>
             </label>
 
-            <label className="pref-toggle-label">
+            <label className="pref-toggle-label" htmlFor="pref-quiet-override">
               <input
+                id="pref-quiet-override"
+                name="pref-quiet-override"
                 type="checkbox"
                 checked={preferences.quiet_mode_override_critical}
                 onChange={(e) =>
                   setPreferences({ ...preferences, quiet_mode_override_critical: e.target.checked })
                 }
               />
-              <span>Allow <strong>CRITICAL</strong> alerts to break through Quiet Mode</span>
+              <span>Allow <strong>critical</strong> alerts to break through quiet mode</span>
             </label>
 
-            <label className="pref-toggle-label">
+            <label className="pref-toggle-label" htmlFor="pref-sound">
               <input
+                id="pref-sound"
+                name="pref-sound"
                 type="checkbox"
                 checked={preferences.notification_sound}
                 onChange={(e) =>
                   setPreferences({ ...preferences, notification_sound: e.target.checked })
                 }
               />
-              <span>Play audio chime on desktop notifications</span>
+              <span>Play subtle audio chime on alerts</span>
             </label>
 
-            <h4 style={{ margin: '14px 0 10px 0' }}>Conversational Alert Categories</h4>
+            <h4 style={{ margin: '16px 0 8px 0' }}>Alert triggers</h4>
 
-            <label className="pref-toggle-label">
+            <label className="pref-toggle-label" htmlFor="pref-direct-q">
               <input
+                id="pref-direct-q"
+                name="pref-direct-q"
                 type="checkbox"
                 checked={preferences.alert_on_direct_questions}
                 onChange={(e) =>
                   setPreferences({ ...preferences, alert_on_direct_questions: e.target.checked })
                 }
               />
-              <span>Alert when directly addressed with a question</span>
+              <span>Direct questions and name callouts</span>
             </label>
 
-            <label className="pref-toggle-label">
+            <label className="pref-toggle-label" htmlFor="pref-assigned-tasks">
               <input
+                id="pref-assigned-tasks"
+                name="pref-assigned-tasks"
                 type="checkbox"
                 checked={preferences.alert_on_assigned_tasks}
                 onChange={(e) =>
                   setPreferences({ ...preferences, alert_on_assigned_tasks: e.target.checked })
                 }
               />
-              <span>Alert when an actionable task is assigned to you</span>
+              <span>Tasks assigned to you</span>
             </label>
 
-            <label className="pref-toggle-label">
+            <label className="pref-toggle-label" htmlFor="pref-deadlines">
               <input
+                id="pref-deadlines"
+                name="pref-deadlines"
                 type="checkbox"
                 checked={preferences.alert_on_deadline_changes}
                 onChange={(e) =>
                   setPreferences({ ...preferences, alert_on_deadline_changes: e.target.checked })
                 }
               />
-              <span>Alert on task deadline changes or tightened schedules</span>
+              <span>Deadline changes and tighter schedules</span>
             </label>
 
-            <label className="pref-toggle-label">
+            <label className="pref-toggle-label" htmlFor="pref-watchlist">
               <input
+                id="pref-watchlist"
+                name="pref-watchlist"
+                type="checkbox"
+                checked={preferences.alert_on_watchlist_keywords ?? true}
+                onChange={(e) =>
+                  setPreferences({ ...preferences, alert_on_watchlist_keywords: e.target.checked })
+                }
+              />
+              <span>Custom watchlist keywords (configured in Settings)</span>
+            </label>
+
+            <label className="pref-toggle-label" htmlFor="pref-unanswered">
+              <input
+                id="pref-unanswered"
+                name="pref-unanswered"
+                type="checkbox"
+                checked={preferences.alert_on_unanswered_questions}
+                onChange={(e) =>
+                  setPreferences({ ...preferences, alert_on_unanswered_questions: e.target.checked })
+                }
+              />
+              <span>Unanswered open questions</span>
+            </label>
+
+            <label className="pref-toggle-label" htmlFor="pref-commitments">
+              <input
+                id="pref-commitments"
+                name="pref-commitments"
+                type="checkbox"
+                checked={preferences.alert_on_commitments}
+                onChange={(e) =>
+                  setPreferences({ ...preferences, alert_on_commitments: e.target.checked })
+                }
+              />
+              <span>Spoken commitments and acceptances</span>
+            </label>
+
+            <label className="pref-toggle-label" htmlFor="pref-medium">
+              <input
+                id="pref-medium"
+                name="pref-medium"
                 type="checkbox"
                 checked={preferences.allow_medium_priority_alerts}
                 onChange={(e) =>
                   setPreferences({ ...preferences, allow_medium_priority_alerts: e.target.checked })
                 }
               />
-              <span>Allow Medium Priority alerts to notify immediately</span>
+              <span>Allow medium-priority alerts to notify immediately</span>
             </label>
 
-            <label className="pref-toggle-label">
+            <label className="pref-toggle-label" htmlFor="pref-digest">
               <input
+                id="pref-digest"
+                name="pref-digest"
                 type="checkbox"
                 checked={preferences.enable_digest_mode}
                 onChange={(e) =>
                   setPreferences({ ...preferences, enable_digest_mode: e.target.checked })
                 }
               />
-              <span>Enable Digest Mode (batch non-critical updates)</span>
+              <span>Batch lower-priority updates in digest mode</span>
             </label>
 
-            <div className="pref-slider-group">
-              <label>
-                Cooldown Window: <strong>{preferences.cooldown_seconds} seconds</strong>
+            <div className="pref-slider-group" style={{ marginTop: '12px' }}>
+              <label htmlFor="pref-cooldown">
+                Cooldown window: <strong>{preferences.cooldown_seconds} seconds</strong>
               </label>
               <input
+                id="pref-cooldown"
+                name="pref-cooldown"
                 type="range"
                 min="5"
                 max="120"
                 step="5"
                 value={preferences.cooldown_seconds}
                 onChange={(e) =>
-                  setPreferences({ ...preferences, cooldown_seconds: parseInt(e.target.value) })
+                  setPreferences({ ...preferences, cooldown_seconds: parseInt(e.target.value, 10) })
                 }
               />
-              <span className="slider-hint">Prevents repeated duplicate interruptions for the same event</span>
+              <span className="helper-copy">Prevents duplicate alerts for the same topic within this window.</span>
             </div>
 
             <div style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
               <button
+                type="button"
                 className="btn-primary-sm"
                 disabled={savingPrefs}
-                onClick={() => handleSavePreferences(preferences)}
+                onClick={() => void handleSavePreferences(preferences)}
               >
-                {savingPrefs ? 'Saving...' : 'Save Settings'}
+                {savingPrefs ? 'Saving...' : 'Save preferences'}
               </button>
-              {prefsSuccess && <span className="save-success-tag">✓ Preferences Saved</span>}
+              {prefsSuccess && <span className="save-success-tag">Saved</span>}
             </div>
           </div>
         )}
       </div>
 
       <div className="card-footer">
-        <span>Session: {status.total_events} events evaluated</span>
-        <span>{status.acknowledged_events} acknowledged</span>
+        <span>Session: {Math.max(status.total_events, events.length)} events evaluated</span>
+        <span>{events.filter((e) => e.acknowledged).length} acknowledged</span>
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useState, FormEvent } from 'react';
 import { ConnectionState, LogEntry, WebSocketMessage } from '../types';
+import { CpuIcon } from './Icons';
 
 interface MessageConsoleProps {
   status: ConnectionState;
@@ -43,8 +44,8 @@ export function MessageConsole({
     <div className="card console-card">
       <div className="card-header">
         <div className="card-title-group">
-          <span className="card-icon">📡</span>
-          <h3>WebSocket Live Diagnostics</h3>
+          <span className="card-icon"><CpuIcon size={17} /></span>
+          <h3>WebSocket diagnostics</h3>
         </div>
         <div className="card-actions">
           {status !== 'connected' && (
@@ -76,6 +77,9 @@ export function MessageConsole({
 
         <form onSubmit={handleEchoSubmit} className="echo-form">
           <input
+            id="ws-echo-input"
+            name="ws-echo-input"
+            aria-label="Echo message payload"
             type="text"
             className="input-text"
             placeholder="Type message to echo..."
@@ -85,10 +89,10 @@ export function MessageConsole({
           />
           <button
             type="submit"
-            className="btn-accent"
+            className="btn btn-secondary"
             disabled={status !== 'connected' || !echoText.trim()}
           >
-            Send Echo
+            Send echo
           </button>
         </form>
       </div>

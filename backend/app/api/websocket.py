@@ -138,15 +138,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 speaker_id = msg.payload.get("speaker_id", "")
                 display_name = msg.payload.get("display_name", "")
                 updated = transcription_manager.speaker_manager.rename_speaker(speaker_id, display_name)
-                if updated:
-                    # Broadcast update to all connected clients
-                    await manager.broadcast(
-                        {
-                            "type": "speaker_updated",
-                            "payload": updated.model_dump(),
-                        }
-                    )
-                else:
+                if not updated:
                     await manager.send_personal_message(
                         {
                             "type": "error",
@@ -223,26 +215,10 @@ async def websocket_endpoint(websocket: WebSocket):
                 )
             elif msg.type == "attention_acknowledge":
                 event_id = msg.payload.get("event_id", "")
-                ack_ev = attention_manager.acknowledge_event(event_id)
-                if ack_ev:
-                    await manager.send_personal_message(
-                        {
-                            "type": "attention_event_acknowledged",
-                            "payload": ack_ev.model_dump(),
-                        },
-                        websocket,
-                    )
+                attention_manager.acknowledge_event(event_id)
             elif msg.type == "attention_dismiss":
                 event_id = msg.payload.get("event_id", "")
-                dism_ev = attention_manager.dismiss_event(event_id)
-                if dism_ev:
-                    await manager.send_personal_message(
-                        {
-                            "type": "attention_event_updated",
-                            "payload": dism_ev.model_dump(),
-                        },
-                        websocket,
-                    )
+                attention_manager.dismiss_event(event_id)
             elif msg.type == "attention_summary_request":
                 tasks = intelligence_manager.get_tasks()
                 questions = intelligence_manager.get_questions()

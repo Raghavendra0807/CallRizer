@@ -1,6 +1,7 @@
 import { localFetch } from '../services/localConnection';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { ModelAssetInfo, SystemModelsResponse, DownloadProgressInfo } from '../types';
+import { CpuIcon, DownloadIcon, MicIcon, UsersIcon, XIcon } from './Icons';
 
 interface FirstRunSetupProps {
   httpUrl: string;
@@ -44,19 +45,16 @@ export function FirstRunSetup({
     }
   }, [isOpen, fetchModelStatus]);
 
-  // Polling when a download job is active
+  // Poll download status ONLY while a download job is actively running
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !modelData?.download_job?.active) return;
 
     const checkJob = () => {
       localFetch(`${httpUrl}/system/models/download/status`)
         .then((r) => (r.ok ? r.json() : null))
         .then((job: DownloadProgressInfo | null) => {
-          if (job && job.active) {
-            // Keep polling
-            fetchModelStatus();
-          } else if (job && job.status === 'completed') {
-            fetchModelStatus();
+          if (job) {
+            void fetchModelStatus();
           }
         })
         .catch(() => {});
@@ -66,7 +64,7 @@ export function FirstRunSetup({
     return () => {
       if (pollTimerRef.current) clearInterval(pollTimerRef.current);
     };
-  }, [isOpen, httpUrl, fetchModelStatus]);
+  }, [isOpen, modelData?.download_job?.active, httpUrl, fetchModelStatus]);
 
   // Explicit download handler
   const handleDownload = async (category?: string) => {
@@ -175,26 +173,24 @@ export function FirstRunSetup({
         {/* Header */}
         <div className="setup-header">
           <div className="setup-title-group">
-            <span className="setup-icon">🧠</span>
+            <span className="setup-icon"><CpuIcon size={20} /></span>
             <div>
-              <h2>{isFirstRun ? 'Callrizer First-Run AI Setup' : 'AI Models & Engine Management'}</h2>
+              <h2>{isFirstRun ? 'CallRizer speech model setup' : 'Speech models'}</h2>
               <p className="setup-subtitle">
-                On-device speech recognition, boundary segmentation, and voice diarization models.
+                On-device speech detection, transcription, and speaker clustering. No audio leaves your computer.
               </p>
             </div>
           </div>
-          {(
-            <button className="setup-close-btn" onClick={onClose} title="Close Model Setup">
-              ✕
-            </button>
-          )}
+          <button type="button" className="setup-close-btn" onClick={onClose} aria-label="Close model setup" title="Close model setup">
+            <XIcon size={16} />
+          </button>
         </div>
 
         {/* Global Error Banner */}
         {actionError && (
           <div className="setup-alert alert-error">
-            <span>⚠️ {actionError}</span>
-            <button className="btn-inline-retry" onClick={handleReset}>Clear</button>
+            <span>{actionError}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleReset}>Clear</button>
           </div>
         )}
 
@@ -202,9 +198,8 @@ export function FirstRunSetup({
         {isDownloading && (
           <div className="download-progress-card">
             <div className="download-progress-header">
-              <span className="download-pulse">⚡</span>
               <span className="download-title">
-                Downloading AI Model Assets: {downloadJob?.model_category?.toUpperCase() || 'ALL'}
+                Downloading model assets: {downloadJob?.model_category?.toUpperCase() || 'ALL'}
               </span>
               <span className="download-percent">{downloadJob?.progress_percent.toFixed(1)}%</span>
             </div>
@@ -230,7 +225,7 @@ export function FirstRunSetup({
           <div className="telemetry-cell">
             <span className="telemetry-label">Storage Location:</span>
             <code className="telemetry-path" title={modelData?.models_dir || ''}>
-              {modelData?.models_dir || '%LOCALAPPDATA%\\Callrizer\\models'}
+              {modelData?.models_dir || 'Local CallRizer models directory'}
             </code>
           </div>
           <div className="telemetry-cell">
@@ -259,8 +254,8 @@ export function FirstRunSetup({
               >
                 <div className="model-card-top">
                   <div className="model-title-section">
-                    <span className="model-category-icon">
-                      {model.category === 'vad' ? '🎙️' : model.category === 'diarization' ? '👥' : '📝'}
+                    <span className="model-category-icon" style={{ color: '#c6f582' }}>
+                      {model.category === 'vad' ? <MicIcon size={18} /> : model.category === 'diarization' ? <UsersIcon size={18} /> : <DownloadIcon size={18} />}
                     </span>
                     <div>
                       <div className="model-name-row">
@@ -281,31 +276,34 @@ export function FirstRunSetup({
                       <div className="model-btn-group">
                         {model.status === 'not_downloaded' || model.status === 'download_incomplete' || isModelFailed ? (
                           <button
+                            type="button"
                             className="btn btn-sm btn-primary"
                             disabled={loading}
                             onClick={() => handleDownload(model.category)}
                           >
-                            📥 Download ({formatBytes(model.approx_required_bytes)})
+                            Download ({formatBytes(model.approx_required_bytes)})
                           </button>
                         ) : null}
 
                         {isModelDownloaded && (
                           <button
+                            type="button"
                             className="btn btn-sm btn-secondary"
                             disabled={loading}
                             onClick={() => handleInitialize(model.category)}
                           >
-                            ⚙️ Initialize
+                            Initialize
                           </button>
                         )}
 
                         {isModelFailed && (
                           <button
+                            type="button"
                             className="btn btn-sm btn-danger"
                             disabled={loading}
                             onClick={() => handleDownload(model.category)}
                           >
-                            🔄 Retry
+                            Retry
                           </button>
                         )}
                       </div>
@@ -322,7 +320,7 @@ export function FirstRunSetup({
                     <span>&bull;</span>
                     <span>Approx. download: <strong>{formatBytes(model.approx_required_bytes)}</strong></span>
                   </div>
-                  {model.error && <p className="model-error-msg">⚠️ {model.error}</p>}
+                  {model.error && <p className="model-error-msg">{model.error}</p>}
                 </div>
               </div>
             );
@@ -334,11 +332,11 @@ export function FirstRunSetup({
           <div className="footer-status-text">
             {requiredReady ? (
               <span className="text-success">
-                ✓ All required models verified and ready for live operation!
+                All required models verified and ready.
               </span>
             ) : (
               <span className="text-warning">
-                ⚠️ Core models required before speech transcription can begin.
+                Download required models before starting live transcription.
               </span>
             )}
           </div>
@@ -346,21 +344,23 @@ export function FirstRunSetup({
           <div className="setup-footer-btn-row">
             {missingModels.length > 0 && !isDownloading && (
               <button
+                type="button"
                 className="btn btn-primary"
                 disabled={loading}
                 onClick={() => handleDownload()}
               >
-                📥 Download All Missing ({formatBytes(totalDownloadBytes)})
+                Download all missing ({formatBytes(totalDownloadBytes)})
               </button>
             )}
 
             {!allReady && !isDownloading && (
               <button
+                type="button"
                 className="btn btn-secondary"
                 disabled={loading}
                 onClick={() => handleInitialize()}
               >
-                ⚙️ Verify &amp; Initialize Models
+                Verify &amp; initialize
               </button>
             )}
 

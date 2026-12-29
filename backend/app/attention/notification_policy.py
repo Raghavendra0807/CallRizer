@@ -58,6 +58,8 @@ class NotificationPolicyEngine:
             return NotificationRecommendation.SILENT
         if event_type == AttentionEventType.TASK_ACCEPTED and not self.preferences.alert_on_commitments:
             return NotificationRecommendation.SILENT
+        if event_type == AttentionEventType.KEYWORD_MATCH and not self.preferences.alert_on_watchlist_keywords:
+            return NotificationRecommendation.SILENT
 
         # 5. Quiet Mode & Native Notifications Toggle
         if not self.preferences.enable_native_notifications:

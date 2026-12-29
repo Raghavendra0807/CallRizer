@@ -33,8 +33,16 @@ export function useWebSocket(url: string = DEFAULT_WS_URL) {
     setLogs((prev) => [entry, ...prev.slice(0, 49)]); // Keep last 50 logs
   }, []);
 
+  const disposedRef = useRef(false);
+
   const connect = useCallback(async () => {
-    if (openingRef.current || (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING))) {
+    if (
+      disposedRef.current ||
+      openingRef.current ||
+      (wsRef.current &&
+        (wsRef.current.readyState === WebSocket.OPEN ||
+          wsRef.current.readyState === WebSocket.CONNECTING))
+    ) {
       return;
     }
 
@@ -46,8 +54,12 @@ export function useWebSocket(url: string = DEFAULT_WS_URL) {
 
     try {
       const socket = await localWebSocket(url);
-      if (openingRef.current !== opening) {
-        socket.close();
+      if (disposedRef.current || openingRef.current !== opening) {
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.close();
+        } else if (socket.readyState === WebSocket.CONNECTING) {
+          socket.onopen = () => socket.close();
+        }
         return;
       }
       openingRef.current = null;
@@ -163,17 +175,29 @@ export function useWebSocket(url: string = DEFAULT_WS_URL) {
   }, []);
 
   useEffect(() => {
-    connect();
+    disposedRef.current = false;
+    // Defer initial dial by one microtask/tick so React StrictMode probe unmount
+    // cancels cleanly without triggering a spurious browser WS warning.
+    const startTimer = window.setTimeout(() => {
+      if (!disposedRef.current) void connect();
+    }, 0);
 
     return () => {
+      window.clearTimeout(startTimer);
+      disposedRef.current = true;
       isManuallyClosedRef.current = true;
       openingRef.current = null;
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
       }
       if (wsRef.current) {
-        wsRef.current.close();
+        const sock = wsRef.current;
         wsRef.current = null;
+        if (sock.readyState === WebSocket.OPEN) {
+          sock.close();
+        } else if (sock.readyState === WebSocket.CONNECTING) {
+          sock.onopen = () => sock.close();
+        }
       }
     };
   }, [connect]);

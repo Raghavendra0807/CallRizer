@@ -7,6 +7,7 @@ import time
 from typing import Deque, Dict, List, Optional
 
 from app.intelligence.models import (
+    ConversationDecision,
     ConversationTopic,
     ExtractedQuestion,
     ExtractedTask,
@@ -37,6 +38,7 @@ class RollingConversationContext:
         self._tasks: Dict[str, ExtractedTask] = {}
         self._questions: Dict[str, ExtractedQuestion] = {}
         self._topics: Dict[str, ConversationTopic] = {}
+        self._decisions: Dict[str, ConversationDecision] = {}
 
         # User profile configuration
         self.user_profile = user_profile or UserProfileConfig()
@@ -49,6 +51,7 @@ class RollingConversationContext:
             self._tasks.clear()
             self._questions.clear()
             self._topics.clear()
+            self._decisions.clear()
         logger.info("Rolling conversation context reset.")
 
     # --- Transcript Segment Access ---
@@ -73,6 +76,31 @@ class RollingConversationContext:
         """Look up a transcript segment by ID."""
         with self._lock:
             return self._segments_by_id.get(segment_id)
+
+    def get_all_segments(self) -> List[TranscriptSegment]:
+        """Return all retained segments in chronological order."""
+        with self._lock:
+            return list(self._segments)
+
+    def toggle_segment_bookmark(self, segment_id: str) -> Optional[TranscriptSegment]:
+        """Toggle bookmark flag on a retained session segment."""
+        with self._lock:
+            seg = self._segments_by_id.get(segment_id)
+            if not seg:
+                return None
+            seg.bookmarked = not seg.bookmarked
+            return seg.model_copy()
+
+    def register_decision(self, decision: ConversationDecision) -> ConversationDecision:
+        """Store an extracted conversation decision."""
+        with self._lock:
+            self._decisions[decision.decision_id] = decision
+            return decision
+
+    def get_decisions(self) -> List[ConversationDecision]:
+        """Return all tracked conversation decisions."""
+        with self._lock:
+            return list(self._decisions.values())
 
     # --- Task Registry & Deduplication ---
 

@@ -1,9 +1,9 @@
 """REST API router for attention detection, prioritization, and user notifications."""
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from threading import Lock
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.attention.attention_manager import attention_manager
 from app.attention.models import (
@@ -30,6 +30,16 @@ class NotificationFailureRequest(BaseModel):
     error: str = "Unknown notification delivery error"
 
 
+class AttentionFeedbackRequest(BaseModel):
+    """User quality signal on an attention alert."""
+    feedback: Literal["helpful", "false_positive"]
+
+
+class AttentionSnoozeRequest(BaseModel):
+    """Snooze duration for an active alert."""
+    minutes: int = Field(default=5, ge=1, le=60)
+
+
 @router.get("/status", response_model=AttentionStatusResponse)
 def get_attention_status() -> AttentionStatusResponse:
     """Retrieve operational status, event counts, and configured attention preferences."""
@@ -43,6 +53,43 @@ def list_attention_events(
 ) -> List[AttentionEvent]:
     """Retrieve recent attention events, optionally filtered by priority band."""
     return attention_manager.get_events(limit=limit, priority=priority)
+
+
+@router.post("/events/acknowledge-all")
+def acknowledge_all_attention_events() -> Dict[str, Any]:
+    """Acknowledge every currently pending attention event."""
+    count = attention_manager.acknowledge_all()
+    return {"status": "ok", "acknowledged_count": count}
+
+
+@router.post("/events/{event_id}/feedback", response_model=AttentionEvent)
+def submit_attention_feedback(event_id: str, req: AttentionFeedbackRequest) -> AttentionEvent:
+    """Record helpful/false_positive feedback to measure alert quality."""
+    event = attention_manager.record_feedback(event_id, req.feedback)
+    if not event:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Attention event '{event_id}' not found.",
+        )
+    return event
+
+
+@router.post("/events/{event_id}/snooze", response_model=AttentionEvent)
+def snooze_attention_event(event_id: str, req: AttentionSnoozeRequest = AttentionSnoozeRequest()) -> AttentionEvent:
+    """Temporarily snooze an active attention event."""
+    event = attention_manager.snooze_event(event_id, minutes=req.minutes)
+    if not event:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Attention event '{event_id}' not found.",
+        )
+    return event
+
+
+@router.get("/metrics")
+def get_attention_quality_metrics() -> Dict[str, Any]:
+    """Return pilot quality metrics including false-positive rate and score averages."""
+    return attention_manager.get_quality_metrics()
 
 
 @router.get("/events/{event_id}", response_model=AttentionEvent)
